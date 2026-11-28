@@ -200,6 +200,20 @@ func validateEnv() {
 		log.Fatalf("aborting: APP_DOMAIN %q must start with http:// or https://", domain)
 	}
 
+	// Production must not fall back to the development defaults that are
+	// only safe on a laptop: CORS open to every origin, and RTDN accepted
+	// without checking that Pub/Sub sent it.
+	if os.Getenv("APP_ENV") == "production" {
+		origins := strings.TrimSpace(os.Getenv("CORS_ALLOWED_ORIGINS"))
+		if origins == "" || strings.Contains(origins, "*") {
+			log.Fatal("aborting: CORS_ALLOWED_ORIGINS must list the allowed origins in production (no '*')")
+		}
+		if os.Getenv("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON") != "" &&
+			(os.Getenv("PUBSUB_PUSH_AUDIENCE") == "" || os.Getenv("PUBSUB_PUSH_SERVICE_ACCOUNT") == "") {
+			log.Fatal("aborting: PUBSUB_PUSH_AUDIENCE and PUBSUB_PUSH_SERVICE_ACCOUNT are required in production when Play Billing is configured")
+		}
+	}
+
 	// Media uploads: production must store on R2 behind a custom domain.
 	if err := storage.ConfigFromEnv().Validate(); err != nil {
 		log.Fatalf("aborting: %v", err)

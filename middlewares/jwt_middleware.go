@@ -78,7 +78,8 @@ func JWTAuthMiddleware(rdb *redis.Client) gin.HandlerFunc {
 
 		c.Set("userID", claims["sub"])
 		c.Set("email", claims["email"])
-		c.Set("refresh_token", claims["refresh_token"])
+		sid, _ := claims["sid"].(string)
+		c.Set("sid", sid)
 		c.Set("jti", jti)
 		c.Set("exp", time.Unix(int64(expFloat), 0))
 

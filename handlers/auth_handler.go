@@ -79,6 +79,10 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	}
 	user, err := h.service.ValidateCredentials(req.Email, req.Password)
 	if err != nil {
+		if errors.Is(err, services.ErrLoginLocked) {
+			c.JSON(http.StatusTooManyRequests, gin.H{"error": err.Error()})
+			return
+		}
 		c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
 		return
 	}
@@ -270,7 +274,8 @@ func (h *AuthHandler) RefreshToken(c *gin.Context) {
 }
 
 func (h *AuthHandler) Logout(c *gin.Context) {
-	refreshToken, _ := c.Get("refresh_token")
+	userID, _ := c.Get("userID")
+	sid, _ := c.Get("sid")
 	jti, _ := c.Get("jti")
 	exp, _ := c.Get("exp")
 	expTime, ok := exp.(time.Time)
@@ -278,7 +283,10 @@ func (h *AuthHandler) Logout(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid expiration format"})
 		return
 	}
-	err := h.service.Logout(c, refreshToken.(string), jti.(string), expTime)
+	userIDStr, _ := userID.(string)
+	sidStr, _ := sid.(string)
+	jtiStr, _ := jti.(string)
+	err := h.service.Logout(c, userIDStr, sidStr, jtiStr, expTime)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to logout"})
 		return

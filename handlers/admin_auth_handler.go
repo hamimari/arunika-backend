@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"arunika_backend/services"
+	"errors"
 	"net/http"
 	"time"
 
@@ -28,7 +29,11 @@ func (h *AdminAuthHandler) Login(c *gin.Context) {
 	}
 	accessToken, refreshToken, adminID, err := h.svc.Login(req.Email, req.Password)
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+		status := http.StatusUnauthorized
+		if errors.Is(err, services.ErrLoginLocked) {
+			status = http.StatusTooManyRequests
+		}
+		c.JSON(status, gin.H{"error": err.Error()})
 		return
 	}
 	role, _ := h.svc.Role(adminID)
@@ -61,15 +66,17 @@ func (h *AdminAuthHandler) Refresh(c *gin.Context) {
 
 // POST /admin/auth/logout
 func (h *AdminAuthHandler) Logout(c *gin.Context) {
+	adminID, _ := c.Get("adminID")
 	jti, _ := c.Get("jti")
-	refreshToken, _ := c.Get("refresh_token")
+	sid, _ := c.Get("sid")
 	expiry, _ := c.Get("exp")
 
+	adminIDStr, _ := adminID.(string)
 	jtiStr, _ := jti.(string)
-	rtStr, _ := refreshToken.(string)
+	sidStr, _ := sid.(string)
 	exp, _ := expiry.(time.Time)
 
-	if err := h.svc.Logout(jtiStr, rtStr, exp); err != nil {
+	if err := h.svc.Logout(adminIDStr, sidStr, jtiStr, exp); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "logout failed"})
 		return
 	}

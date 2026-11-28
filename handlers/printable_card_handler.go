@@ -5,11 +5,16 @@ import (
 	"arunika_backend/services"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
+	"io"
+	"net"
 	"net/http"
+	"net/url"
+	"syscall"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -159,31 +164,93 @@ func (h *PrintableCardHandler) GetPrintablePDF(c *gin.Context) {
 	c.Data(http.StatusOK, "application/pdf", buf.Bytes())
 }
 
-// fetchImageBytes fetches image bytes from a URL with a 5 s timeout.
-// Returns nil on failure.
-func fetchImageBytes(url string) []byte {
+// Limits for images fetched into the printable PDF. The URLs are entered by
+// admins, but a fetch still must not be able to reach internal services or
+// exhaust memory.
+const (
+	maxPrintableImageBytes  = 5 << 20 // 5 MB
+	maxPrintableImagePixels = 4096 * 4096
+)
+
+// printableImageClient only connects to public addresses: the check runs on
+// the resolved IP at dial time, so DNS tricks and redirects can't point it
+// at loopback, the private network or a cloud metadata endpoint.
+var printableImageClient = &http.Client{
+	Timeout: 5 * time.Second,
+	Transport: &http.Transport{
+		Proxy: nil,
+		DialContext: (&net.Dialer{
+			Timeout: 3 * time.Second,
+			Control: func(network, address string, _ syscall.RawConn) error {
+				host, _, err := net.SplitHostPort(address)
+				if err != nil {
+					return err
+				}
+				ip := net.ParseIP(host)
+				if ip == nil || !isPublicIP(ip) {
+					return fmt.Errorf("refusing to connect to non-public address %s", host)
+				}
+				return nil
+			},
+		}).DialContext,
+		TLSHandshakeTimeout:   3 * time.Second,
+		ResponseHeaderTimeout: 5 * time.Second,
+	},
+	CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 3 {
+			return errors.New("too many redirects")
+		}
+		if req.URL.Scheme != "https" {
+			return errors.New("redirect to a non-https url")
+		}
+		return nil
+	},
+}
+
+// cgnatRange is shared address space (RFC 6598), not covered by IsPrivate.
+var cgnatRange = &net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
+
+func isPublicIP(ip net.IP) bool {
+	return !(ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() ||
+		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsInterfaceLocalMulticast() || ip.IsMulticast() || cgnatRange.Contains(ip))
+}
+
+// fetchImageBytes fetches an https image for the printable PDF. Returns nil
+// on any failure, which renders a placeholder instead.
+func fetchImageBytes(rawURL string) []byte {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return nil
 	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil || resp.StatusCode != http.StatusOK {
+	resp, err := printableImageClient.Do(req)
+	if err != nil {
 		return nil
 	}
 	defer func() { _ = resp.Body.Close() }()
-
-	buf := new(bytes.Buffer)
-	_, err = buf.ReadFrom(resp.Body)
-	if err != nil {
+	if resp.StatusCode != http.StatusOK || resp.ContentLength > maxPrintableImageBytes {
 		return nil
 	}
-	b := buf.Bytes()
-	// Validate that it is a decodable image
-	_, _, err = image.Decode(bytes.NewReader(b))
-	if err != nil {
+
+	// Read one byte past the limit to tell "exactly at the limit" from "over".
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxPrintableImageBytes+1))
+	if err != nil || len(b) > maxPrintableImageBytes {
+		return nil
+	}
+	// Check the dimensions from the header before decoding, so a small file
+	// that expands to a huge bitmap is rejected cheaply.
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(b))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width*cfg.Height > maxPrintableImagePixels {
+		return nil
+	}
+	if _, _, err := image.Decode(bytes.NewReader(b)); err != nil {
 		return nil
 	}
 	return b

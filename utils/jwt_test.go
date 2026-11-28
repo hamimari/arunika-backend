@@ -14,7 +14,7 @@ func TestGenerateJWT_Success(t *testing.T) {
 	os.Setenv("JWT_SECRET", "test-secret-key-at-least-32-chars!!")
 	defer os.Unsetenv("JWT_SECRET")
 
-	tokenString, refreshToken, err := GenerateJWT("user-123", "test@example.com")
+	tokenString, refreshToken, err := GenerateJWT("user-123", "test@example.com", "session-1")
 
 	require.NoError(t, err)
 	assert.NotEmpty(t, tokenString, "access token should not be empty")
@@ -24,7 +24,7 @@ func TestGenerateJWT_Success(t *testing.T) {
 func TestGenerateJWT_MissingSecret(t *testing.T) {
 	os.Unsetenv("JWT_SECRET")
 
-	_, _, err := GenerateJWT("user-123", "test@example.com")
+	_, _, err := GenerateJWT("user-123", "test@example.com", "session-1")
 
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "JWT_SECRET")
@@ -38,7 +38,7 @@ func TestGenerateJWT_TokenClaims(t *testing.T) {
 	userID := "user-abc-123"
 	email := "user@example.com"
 
-	tokenString, _, err := GenerateJWT(userID, email)
+	tokenString, _, err := GenerateJWT(userID, email, "session-1")
 	require.NoError(t, err)
 
 	// Parse the token and verify its claims
@@ -54,7 +54,9 @@ func TestGenerateJWT_TokenClaims(t *testing.T) {
 	assert.Equal(t, userID, claims["sub"])
 	assert.Equal(t, email, claims["email"])
 	assert.NotEmpty(t, claims["jti"])
-	assert.NotEmpty(t, claims["refresh_token"])
+	assert.Equal(t, "session-1", claims["sid"])
+	_, hasRefresh := claims["refresh_token"]
+	assert.False(t, hasRefresh, "the refresh token must not be readable from the access token")
 
 	// Token should expire in ~15 minutes
 	exp := int64(claims["exp"].(float64))
@@ -66,8 +68,8 @@ func TestGenerateJWT_UniqueRefreshTokens(t *testing.T) {
 	os.Setenv("JWT_SECRET", "test-secret-key-at-least-32-chars!!")
 	defer os.Unsetenv("JWT_SECRET")
 
-	_, rt1, _ := GenerateJWT("user-1", "a@b.com")
-	_, rt2, _ := GenerateJWT("user-1", "a@b.com")
+	_, rt1, _ := GenerateJWT("user-1", "a@b.com", "session-1")
+	_, rt2, _ := GenerateJWT("user-1", "a@b.com", "session-1")
 
 	assert.NotEqual(t, rt1, rt2, "each call should produce a unique refresh token")
 }
@@ -77,8 +79,8 @@ func TestGenerateJWT_UniqueJTI(t *testing.T) {
 	os.Setenv("JWT_SECRET", secret)
 	defer os.Unsetenv("JWT_SECRET")
 
-	tok1, _, _ := GenerateJWT("u", "e@e.com")
-	tok2, _, _ := GenerateJWT("u", "e@e.com")
+	tok1, _, _ := GenerateJWT("u", "e@e.com", "session-1")
+	tok2, _, _ := GenerateJWT("u", "e@e.com", "session-1")
 
 	parseJTI := func(ts string) string {
 		token, _ := jwt.Parse(ts, func(t *jwt.Token) (interface{}, error) {
@@ -95,7 +97,7 @@ func TestGenerateJWT_InvalidSignature(t *testing.T) {
 	os.Setenv("JWT_SECRET", "test-secret-key-at-least-32-chars!!")
 	defer os.Unsetenv("JWT_SECRET")
 
-	tokenString, _, err := GenerateJWT("user-123", "test@example.com")
+	tokenString, _, err := GenerateJWT("user-123", "test@example.com", "session-1")
 	require.NoError(t, err)
 
 	// Attempt to parse with a different secret — should fail

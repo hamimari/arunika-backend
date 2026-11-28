@@ -309,32 +309,32 @@ func (s *AdminContentService) GetCategory(id string) (*models.Categories, error)
 	return &item, err
 }
 
-func (s *AdminContentService) CreateCategory(input models.Categories) (*models.Categories, error) {
-	if err := s.db.Create(&input).Error; err != nil {
-		return nil, err
-	}
-	return &input, nil
-}
+// ErrMenuFixed is returned for anything that would add, remove or hide a
+// Belajar menu row: the four rows are fixed and on/off lives in feature flags.
+var ErrMenuFixed = errors.New("the Belajar menu rows are fixed")
 
+// CategoryImageError reports an unusable image_url (see externalMediaProblem).
+type CategoryImageError struct{ Code string }
+
+func (e *CategoryImageError) Error() string { return "invalid image_url: " + e.Code }
+
+// UpdateCategory changes a Belajar menu row's name, subtitle and image only.
 func (s *AdminContentService) UpdateCategory(id string, input models.Categories) (*models.Categories, error) {
+	if input.ImageUrl != "" {
+		if code := externalMediaProblem(input.ImageUrl, models.AssetKindImage); code != "" {
+			return nil, &CategoryImageError{Code: code}
+		}
+	}
 	var item models.Categories
 	if err := s.db.Where("id = ? AND is_deleted = false", id).First(&item).Error; err != nil {
 		return nil, errors.New("not found")
 	}
 	if err := s.db.Model(&item).Select(
-		"name", "image_url",
+		"name", "description", "image_url",
 	).Updates(input).Error; err != nil {
 		return nil, err
 	}
 	return &item, nil
-}
-
-func (s *AdminContentService) DeleteCategory(id string) error {
-	return s.db.Model(&models.Categories{}).Where("id = ?", id).Update("is_deleted", true).Error
-}
-
-func (s *AdminContentService) ToggleCategoryVisibility(id string, hidden bool) error {
-	return s.db.Model(&models.Categories{}).Where("id = ?", id).Update("hidden", hidden).Error
 }
 
 // ─── Dongeng Pages ────────────────────────────────────────────────────────────

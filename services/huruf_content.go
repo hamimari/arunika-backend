@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"path"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -91,11 +92,10 @@ func validateContent(c models.LetterContent, upper string, assets map[uuid.UUID]
 
 	checkMedia := func(path string, id *uuid.UUID, external, urlPath, kind string) {
 		if id == nil {
-			switch {
-			case external == "":
+			if external == "" {
 				add(path, "REQUIRED")
-			case !validMediaURL(external):
-				add(urlPath, "INVALID_URL")
+			} else if code := externalMediaProblem(external, kind); code != "" {
+				add(urlPath, code)
 			}
 			return
 		}
@@ -202,6 +202,34 @@ func normalizeMedia(c *models.LetterContent) {
 func validMediaURL(s string) bool {
 	u, err := url.Parse(s)
 	return err == nil && u.Scheme == "https" && u.Host != ""
+}
+
+var mediaExtKind = map[string]string{
+	".mp3": models.AssetKindAudio, ".m4a": models.AssetKindAudio, ".aac": models.AssetKindAudio,
+	".wav": models.AssetKindAudio, ".ogg": models.AssetKindAudio, ".opus": models.AssetKindAudio,
+	".png": models.AssetKindImage, ".jpg": models.AssetKindImage, ".jpeg": models.AssetKindImage,
+	".webp": models.AssetKindImage, ".gif": models.AssetKindImage,
+}
+
+// externalMediaProblem returns the field error code for an external media
+// URL of the given asset kind, or "" when it is acceptable. URLs can't be
+// downloaded at publish time, so this only catches what the URL itself shows:
+// a GitHub file *page* (HTML, not the file; use its Raw link) and a file
+// whose extension is the other kind (an .mp3 in an image slot). Either one
+// fails in the app as an undecodable image or a player error.
+func externalMediaProblem(s, kind string) string {
+	if !validMediaURL(s) {
+		return "INVALID_URL"
+	}
+	u, _ := url.Parse(s)
+	host := strings.ToLower(u.Hostname())
+	if (host == "github.com" || host == "www.github.com") && strings.Contains(u.Path, "/blob/") {
+		return "NOT_A_FILE"
+	}
+	if k, ok := mediaExtKind[strings.ToLower(path.Ext(u.Path))]; ok && k != kind {
+		return "WRONG_KIND"
+	}
+	return ""
 }
 
 // audioCount is how many of a draft's two audio slots are filled.
