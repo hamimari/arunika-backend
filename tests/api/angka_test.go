@@ -375,7 +375,7 @@ func TestAngka_LevelVersionsFreeOrderDelete(t *testing.T) {
 	vs := env.GET("/admin/angka/levels/"+w.l2+"/versions", admin)
 	require.Len(t, vs.JSON()["data"], 3)
 
-	// One free level at a time.
+	// Several levels can be free at once.
 	require.Equal(t, http.StatusNoContent, env.POST("/admin/angka/levels/"+w.l2+"/set-free", admin, nil).Code)
 	rows := env.GET("/admin/angka/levels", admin).JSON()["data"].([]interface{})
 	free := map[string]bool{}
@@ -387,7 +387,7 @@ func TestAngka_LevelVersionsFreeOrderDelete(t *testing.T) {
 			assert.Equal(t, []interface{}{"apel", "bola", "ikan"}, row["object_names"])
 		}
 	}
-	assert.Equal(t, map[string]bool{w.l1: false, w.l2: true}, free)
+	assert.Equal(t, map[string]bool{w.l1: true, w.l2: true}, free)
 	require.Equal(t, http.StatusNoContent, env.POST("/admin/angka/levels/"+w.l2+"/unset-free", admin, nil).Code)
 
 	// Reorder needs every level once.

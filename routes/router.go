@@ -5,6 +5,7 @@ import (
 	"arunika_backend/middlewares"
 	"arunika_backend/models"
 	"arunika_backend/registry"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -32,8 +33,43 @@ func allowedOrigins(raw string) []string {
 	return origins
 }
 
+// defaultTrustedProxies are the hops allowed to set X-Forwarded-For when
+// TRUSTED_PROXIES is unset: loopback and the private ranges Docker bridge
+// networks use, which is where Caddy reaches the app from. A request from
+// any other address is keyed by its own address, whatever headers it sends.
+var defaultTrustedProxies = []string{
+	"127.0.0.1/32", "::1/128",
+	"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+}
+
+// trustedProxies parses TRUSTED_PROXIES (comma-separated IPs or CIDRs). The
+// value "none" trusts no proxy, so ClientIP is always the socket address.
+func trustedProxies(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return defaultTrustedProxies
+	}
+	if strings.EqualFold(raw, "none") {
+		return nil
+	}
+	var out []string
+	for _, p := range strings.Split(raw, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) *gin.Engine {
 	r := gin.Default()
+
+	// Gin trusts every proxy by default, which made ClientIP — the key of
+	// every rate limit — come from the client-controlled X-Forwarded-For.
+	if err := r.SetTrustedProxies(trustedProxies(os.Getenv("TRUSTED_PROXIES"))); err != nil {
+		log.Fatalf("invalid TRUSTED_PROXIES: %v", err)
+	}
+	r.RemoteIPHeaders = []string{"X-Forwarded-For"}
 
 	// Outermost middleware: panic recovery → consistent JSON errors
 	r.Use(middlewares.ErrorMiddleware())
@@ -59,9 +95,14 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 	authHandler := handlers.NewAuthHandler(reg.AuthService)
 	auth := r.Group("/auth")
 	{
-		auth.POST("/login", authHandler.Login)
-		auth.POST("/signup", authHandler.SignUp)
-		auth.GET("/check-availability", authHandler.CheckAvailability)
+		// Per-IP limits, generous enough for a carrier NAT. Repeated wrong
+		// passwords for one account are also locked out per email, whatever
+		// the IP (AuthService.ValidateCredentials).
+		auth.POST("/login", middlewares.RateLimitMiddleware(rdb, "login", 30, 15*time.Minute), authHandler.Login)
+		auth.POST("/signup", middlewares.RateLimitMiddleware(rdb, "signup", 10, time.Hour), authHandler.SignUp)
+		// Answers whether an email or phone is registered, so the limit is
+		// what keeps it from being used to enumerate accounts in bulk.
+		auth.GET("/check-availability", middlewares.RateLimitMiddleware(rdb, "check-availability", 30, 15*time.Minute), authHandler.CheckAvailability)
 		// No JWT middleware: an expired access token is exactly when a
 		// refresh is needed, and the refresh token in the body is the
 		// credential. Rate-limited so the endpoint can't be used to probe
@@ -103,7 +144,8 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 	r.GET("/ar/categories", arHandler.GetCategories)
 
 	categoryHandler := handlers.NewCategoryHandler(reg.CategoryService)
-	r.GET("/categories", middlewares.JWTAuthMiddleware(rdb), categoryHandler.GetCategories)
+	// Public: guests see the Belajar hub too.
+	r.GET("/categories", categoryHandler.GetCategories)
 
 	dongengHandler := handlers.NewDongengHandler(reg.DongengService)
 	r.GET("/dongeng-categories", dongengHandler.GetCategories)
@@ -142,8 +184,12 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 
 	// ── Payment ──────────────────────────────────────────────────────────────
 	paymentHandler := handlers.NewPaymentHandler(reg.PaymentService, reg.NotificationService, reg.PremiumPackService, reg.UserService, reg.ProductService, reg.FeatureFlagService)
-	r.POST("/payment/webhook", paymentHandler.Webhook)    // no JWT — called by Midtrans
-	r.POST("/payment/play/rtdn", paymentHandler.PlayRTDN) // no JWT — called by Google Cloud Pub/Sub
+	r.POST("/payment/webhook", paymentHandler.Webhook) // no JWT — called by Midtrans
+	// No JWT — called by Google Cloud Pub/Sub, authenticated by the OIDC
+	// token Pub/Sub attaches to push requests.
+	r.POST("/payment/play/rtdn",
+		middlewares.PubSubPushAuthMiddleware(os.Getenv("PUBSUB_PUSH_AUDIENCE"), os.Getenv("PUBSUB_PUSH_SERVICE_ACCOUNT"), middlewares.NewGoogleKeySource()),
+		paymentHandler.PlayRTDN)
 	payment := r.Group("/payment")
 	payment.Use(middlewares.JWTAuthMiddleware(rdb))
 	{
@@ -268,8 +314,8 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 
 	adminAuth := r.Group("/admin/auth")
 	{
-		adminAuth.POST("/login", adminAuthHandler.Login)
-		adminAuth.POST("/refresh", adminAuthHandler.Refresh)
+		adminAuth.POST("/login", middlewares.RateLimitMiddleware(rdb, "admin-login", 10, 15*time.Minute), adminAuthHandler.Login)
+		adminAuth.POST("/refresh", middlewares.RateLimitMiddleware(rdb, "admin-refresh", 60, 15*time.Minute), adminAuthHandler.Refresh)
 		adminAuth.POST("/logout", middlewares.AdminAuthMiddleware(rdb), adminAuthHandler.Logout)
 	}
 

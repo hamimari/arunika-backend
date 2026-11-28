@@ -939,39 +939,25 @@ func (s *AngkaAdminService) SetLevelHidden(adminID, id uuid.UUID, hidden bool) e
 	})
 }
 
-// SetLevelFree makes id the only free level, or makes it premium again.
+// SetLevelFree sets whether a level plays without Akses Premium. Any number
+// of levels may be free.
 func (s *AngkaAdminService) SetLevelFree(adminID, id uuid.UUID, free bool) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		l, err := lockLevel(tx, id)
 		if err != nil {
 			return err
 		}
-		if !free {
-			if err := tx.Model(l).Updates(map[string]interface{}{
-				"is_free": false, "updated_by": adminID, "updated_at": time.Now(),
-			}).Error; err != nil {
-				return err
-			}
-			return s.audit.Record(tx, adminID, AuditUnsetFree, AuditEntityAngkaLevel, id.String(),
-				map[string]bool{"is_free": l.IsFree}, map[string]bool{"is_free": false})
-		}
-		var previous []uuid.UUID
-		if err := tx.Model(&models.AngkaLevel{}).Where("is_free AND id <> ?", id).
-			Pluck("id", &previous).Error; err != nil {
-			return err
-		}
-		// Clear first: the partial unique index allows only one free row.
-		if err := tx.Model(&models.AngkaLevel{}).Where("is_free AND id <> ?", id).
-			Update("is_free", false).Error; err != nil {
-			return err
-		}
 		if err := tx.Model(l).Updates(map[string]interface{}{
-			"is_free": true, "updated_by": adminID, "updated_at": time.Now(),
+			"is_free": free, "updated_by": adminID, "updated_at": time.Now(),
 		}).Error; err != nil {
 			return err
 		}
-		return s.audit.Record(tx, adminID, AuditSetFree, AuditEntityAngkaLevel, id.String(),
-			map[string]interface{}{"free": previous}, map[string]interface{}{"free": id})
+		action := AuditSetFree
+		if !free {
+			action = AuditUnsetFree
+		}
+		return s.audit.Record(tx, adminID, action, AuditEntityAngkaLevel, id.String(),
+			map[string]bool{"is_free": l.IsFree}, map[string]bool{"is_free": free})
 	})
 }
 

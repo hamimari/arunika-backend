@@ -188,21 +188,38 @@ func (s *CartService) CreateOrder(userID uuid.UUID, productIDs []uuid.UUID, idem
 }
 
 // directItems validates an explicit item list (single "Beli") with the same
-// rules as adding to the cart.
+// rules as adding to the cart. The caller has already checked the
+// subscription. The list is capped at CartMaxItems before any query, and
+// the products and ownership are loaded in one query each, so the cost
+// inside the checkout transaction doesn't grow with client input.
 func (s *CartService) directItems(tx *gorm.DB, userID uuid.UUID, productIDs []uuid.UUID) ([]CartItemView, error) {
+	seen := map[uuid.UUID]bool{}
+	ids := make([]uuid.UUID, 0, len(productIDs))
+	for _, id := range productIDs {
+		if !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) > CartMaxItems {
+		return nil, ErrCartFull
+	}
 	rules, err := s.strike.LoadRules()
 	if err != nil {
 		return nil, err
 	}
-	seen := map[uuid.UUID]bool{}
+	sellables, err := s.loadSellables(tx, ids)
+	if err != nil {
+		return nil, err
+	}
+	owned, err := s.ownedSet(tx, userID, ids)
+	if err != nil {
+		return nil, err
+	}
 	var out []CartItemView
-	for _, id := range productIDs {
-		if seen[id] {
-			continue
-		}
-		seen[id] = true
-		it, err := s.checkAddable(tx, userID, id)
-		if err != nil {
+	for _, id := range ids {
+		it, ok := sellables[id]
+		if err := sellableRule(it, ok, owned[id]); err != nil {
 			return nil, err
 		}
 		scope := models.StrikeScopeArCard

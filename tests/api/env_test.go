@@ -43,10 +43,17 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	fakePlay = play
+	// Uploads go to a throwaway folder, never the developer's media folder.
+	mediaDir, err := os.MkdirTemp("", "arunika-media-test-")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "could not create media dir: %v\n", err)
+		os.Exit(1)
+	}
 	for k, v := range map[string]string{
 		"GOOGLE_PLAY_SERVICE_ACCOUNT_JSON": play.ServiceAccountJSON,
 		"ANDROID_PUBLISHER_BASE_URL":       play.Server.URL,
 		"ANDROID_PACKAGE_NAME":             "com.arunika",
+		"MEDIA_LOCAL_DIR":                  mediaDir,
 	} {
 		if err := os.Setenv(k, v); err != nil {
 			fmt.Fprintf(os.Stderr, "could not set %s: %v\n", k, err)
@@ -68,6 +75,7 @@ func TestMain(m *testing.M) {
 	code := m.Run()
 	play.Close()
 	fixtures.Terminate(ctx)
+	_ = os.RemoveAll(mediaDir)
 	os.Exit(code)
 }
 

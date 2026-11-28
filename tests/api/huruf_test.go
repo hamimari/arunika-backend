@@ -406,11 +406,11 @@ func TestHuruf_FreeLetterHideAndOrder(t *testing.T) {
 
 	require.Equal(t, http.StatusNoContent, env.POST("/admin/huruf/letters/"+b+"/set-free", admin, nil).Code)
 	m = manifestLetters(t, env.GET("/learn/huruf/manifest", user.Token))
-	assert.Equal(t, true, m["A"]["locked"])
+	assert.Equal(t, false, m["A"]["locked"], "several letters can be free at once")
 	assert.Equal(t, false, m["B"]["locked"])
 	var free int64
 	env.DB.Model(&models.Letter{}).Where("is_free").Count(&free)
-	assert.EqualValues(t, 1, free)
+	assert.EqualValues(t, 2, free)
 
 	// Hiding keeps progress.
 	child := firstChild(t, env, user)
@@ -441,11 +441,14 @@ func TestHuruf_FreeLetterHideAndOrder(t *testing.T) {
 	letters := env.GET("/learn/huruf/manifest", user.Token).Data()["letters"].([]interface{})
 	assert.Equal(t, "B", letters[0].(map[string]interface{})["upper"])
 
-	// Unsetting the free letter leaves every letter premium.
+	// Unsetting B leaves A free; unsetting A too leaves every letter premium.
 	require.Equal(t, http.StatusNoContent, env.POST("/admin/huruf/letters/"+b+"/unset-free", admin, nil).Code)
 	m = manifestLetters(t, env.GET("/learn/huruf/manifest", user.Token))
-	assert.Equal(t, true, m["A"]["locked"])
+	assert.Equal(t, false, m["A"]["locked"])
 	assert.Equal(t, true, m["B"]["locked"])
+	require.Equal(t, http.StatusNoContent, env.POST("/admin/huruf/letters/"+a+"/unset-free", admin, nil).Code)
+	m = manifestLetters(t, env.GET("/learn/huruf/manifest", user.Token))
+	assert.Equal(t, true, m["A"]["locked"])
 	env.DB.Model(&models.Letter{}).Where("is_free").Count(&free)
 	assert.Zero(t, free)
 	assert.Equal(t, http.StatusPaymentRequired, env.GET("/learn/huruf/letters/"+b, user.Token).Code)

@@ -180,11 +180,10 @@ type mediaLimits struct {
 func (f *fieldErrors) media(path, urlPath string, id *uuid.UUID, external, kind string,
 	assets map[uuid.UUID]AssetView, lim mediaLimits) {
 	if id == nil {
-		switch {
-		case external == "":
+		if external == "" {
 			f.add(path, "REQUIRED")
-		case !validMediaURL(external):
-			f.add(urlPath, "INVALID_URL")
+		} else if code := externalMediaProblem(external, kind); code != "" {
+			f.add(urlPath, code)
 		}
 		return
 	}

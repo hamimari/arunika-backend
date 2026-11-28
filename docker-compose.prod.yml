@@ -1,0 +1,53 @@
+# Overlay for production on the VPS. Brought up alongside docker-compose.yml:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# Docker writes its own iptables rules, so a published port is reachable from
+# the internet even when ufw blocks it. Postgres and Redis are therefore not
+# published at all (the app reaches them on the compose network), and the app
+# and backoffice listen on loopback only: Caddy (deploy/Caddyfile) terminates
+# TLS in front of them.
+#
+# The backoffice is built from ../arunika-backoffice, so clone both repos side
+# by side on the server.
+
+services:
+  postgres:
+    ports: !reset []
+    environment:
+      # No fallback: compose refuses to start rather than run with the dev
+      # default password.
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+
+  redis:
+    ports: !reset []
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+
+  flyway:
+    command: >
+      -url=jdbc:postgresql://postgres:5432/${DB_NAME:-arunika}
+      -user=${DB_USER:-arunika}
+      -password=${DB_PASSWORD:?set DB_PASSWORD in .env}
+      -locations=filesystem:/flyway/sql,filesystem:/flyway/seeds
+      -connectRetries=5
+      migrate
+
+  app:
+    ports: !override
+      - "127.0.0.1:${PORT:-8080}:8080"
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  backoffice:
+    build:
+      args:
+        # Baked into the bundle and the backoffice CSP; not read from .env so
+        # a missing value can't ship a bundle that calls localhost.
+        VITE_API_BASE_URL: https://api.haloarunika.com
+    ports: !override
+      - "127.0.0.1:${BACKOFFICE_PORT:-3000}:80"
+    logging: *logging

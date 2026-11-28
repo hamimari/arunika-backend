@@ -223,6 +223,22 @@ func (s *CartService) ownedSet(db *gorm.DB, userID uuid.UUID, productIDs []uuid.
 	return owned, err
 }
 
+// sellableRule is the per-product part of the "what can go in the cart"
+// rules: ok reports whether the product was found, owned whether the user
+// already has it.
+func sellableRule(it sellable, ok, owned bool) error {
+	if !ok || !it.IsActive || it.Hidden || it.PriceIdr <= 0 {
+		return ErrCartNotForSale
+	}
+	if it.IsFree {
+		return ErrCartFreeItem
+	}
+	if owned {
+		return ErrCartAlreadyOwned
+	}
+	return nil
+}
+
 // checkAddable applies the "what can go in the cart" rules to one product.
 func (s *CartService) checkAddable(db *gorm.DB, userID uuid.UUID, productID uuid.UUID) (sellable, error) {
 	if sub, err := s.entitlements.HasActiveSubscription(userID); err != nil {
@@ -235,18 +251,15 @@ func (s *CartService) checkAddable(db *gorm.DB, userID uuid.UUID, productID uuid
 		return sellable{}, err
 	}
 	it, ok := items[productID]
-	if !ok || !it.IsActive || it.Hidden || it.PriceIdr <= 0 {
-		return sellable{}, ErrCartNotForSale
-	}
-	if it.IsFree {
-		return sellable{}, ErrCartFreeItem
+	if err := sellableRule(it, ok, false); err != nil {
+		return sellable{}, err
 	}
 	owned, err := s.ownedSet(db, userID, []uuid.UUID{productID})
 	if err != nil {
 		return sellable{}, err
 	}
-	if owned[productID] {
-		return sellable{}, ErrCartAlreadyOwned
+	if err := sellableRule(it, ok, owned[productID]); err != nil {
+		return sellable{}, err
 	}
 	return it, nil
 }

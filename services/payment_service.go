@@ -859,9 +859,31 @@ func (s *PaymentService) HandlePlayRTDN(ctx context.Context, raw []byte) error {
 	switch sub.NotificationType {
 	case playNotifSubscriptionCanceled:
 		// Auto-renew turned off; access continues until expires_at, and the
-		// subscription becomes renewable (via Play) near the end.
+		// subscription becomes renewable (via Play) near the end. Confirmed
+		// with Google first: the notification alone is not proof.
+		result, err := s.playVerifier.VerifySubscriptionPurchase(ctx, sub.SubscriptionID, sub.PurchaseToken)
+		if err != nil {
+			return err
+		}
+		if result == nil || result.AutoRenewing {
+			return nil
+		}
 		return s.entitlementService.SetAutoRenew(order.UserID, false)
-	case playNotifSubscriptionRevoked:
+	case playNotifSubscriptionRevoked, playNotifSubscriptionExpired:
+		// Taking access away is confirmed with Google first: only act when
+		// Google itself reports the subscription as ended.
+		ended, err := s.playSubscriptionEnded(ctx, sub.SubscriptionID, sub.PurchaseToken)
+		if err != nil {
+			return err
+		}
+		if !ended {
+			slog.Warn("PlayRTDN: Google reports the subscription still active, ignoring",
+				"notification_type", sub.NotificationType, "order_id", order.ID)
+			return nil
+		}
+		if sub.NotificationType == playNotifSubscriptionExpired {
+			return s.entitlementService.RevokeSubscription(order.UserID)
+		}
 		// Revoked before expiry — a refund. Record it once, when the order
 		// first leaves PAID (an admin refund already moved it on).
 		if order.Status == models.OrderStatusPaid {
@@ -870,8 +892,6 @@ func (s *PaymentService) HandlePlayRTDN(ctx context.Context, raw []byte) error {
 			}
 			s.recordGoogleRefund(order, models.RefundSourceGoogleRTDN, payment.ProviderOrderID, nil)
 		}
-		return s.entitlementService.RevokeSubscription(order.UserID)
-	case playNotifSubscriptionExpired:
 		return s.entitlementService.RevokeSubscription(order.UserID)
 	case playNotifSubscriptionRecovered, playNotifSubscriptionRenewed, playNotifSubscriptionRestarted, playNotifSubscriptionPurchased:
 		result, err := s.playVerifier.VerifySubscriptionPurchase(ctx, sub.SubscriptionID, sub.PurchaseToken)
@@ -891,6 +911,23 @@ func (s *PaymentService) HandlePlayRTDN(ctx context.Context, raw []byte) error {
 		// entitlement change required.
 		return nil
 	}
+}
+
+// playSubscriptionEnded asks Google whether a subscription purchase has
+// ended (revoked or expired): its expiry is no longer in the future.
+func (s *PaymentService) playSubscriptionEnded(ctx context.Context, subscriptionID, purchaseToken string) (bool, error) {
+	result, err := s.playVerifier.VerifySubscriptionPurchase(ctx, subscriptionID, purchaseToken)
+	if err != nil {
+		return false, err
+	}
+	if result == nil || result.ExpiryTimeMillis == "" {
+		return false, fmt.Errorf("google returned no expiry for the subscription")
+	}
+	millis, err := strconv.ParseInt(result.ExpiryTimeMillis, 10, 64)
+	if err != nil {
+		return false, fmt.Errorf("parse expiryTimeMillis: %w", err)
+	}
+	return !time.UnixMilli(millis).After(time.Now()), nil
 }
 
 // verifyWithPlay checks the purchase against the Android Publisher API,

@@ -3,6 +3,7 @@ package handlers
 import (
 	"arunika_backend/models"
 	"arunika_backend/services"
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -458,18 +459,13 @@ func (h *AdminContentHandler) GetCategory(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": item})
 }
 
+// CreateCategory is refused: the Belajar menu rows are fixed.
 func (h *AdminContentHandler) CreateCategory(c *gin.Context) {
-	var input models.Categories
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-	item, err := h.svc.CreateCategory(input)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	c.JSON(http.StatusCreated, gin.H{"data": item})
+	menuFixed(c)
+}
+
+func menuFixed(c *gin.Context) {
+	c.JSON(http.StatusConflict, gin.H{"error": services.ErrMenuFixed.Error(), "code": "MENU_FIXED"})
 }
 
 func (h *AdminContentHandler) UpdateCategory(c *gin.Context) {
@@ -479,6 +475,11 @@ func (h *AdminContentHandler) UpdateCategory(c *gin.Context) {
 		return
 	}
 	item, err := h.svc.UpdateCategory(c.Param("id"), input)
+	var imgErr *services.CategoryImageError
+	if errors.As(err, &imgErr) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "code": imgErr.Code, "field": "image_url"})
+		return
+	}
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 		return
@@ -486,25 +487,15 @@ func (h *AdminContentHandler) UpdateCategory(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": item})
 }
 
+// DeleteCategory is refused: the Belajar menu rows are fixed.
 func (h *AdminContentHandler) DeleteCategory(c *gin.Context) {
-	if err := h.svc.DeleteCategory(c.Param("id")); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"message": "deleted"})
+	menuFixed(c)
 }
 
+// ToggleCategoryVisibility is refused: Belajar cards are turned on or off
+// with feature flags.
 func (h *AdminContentHandler) ToggleCategoryVisibility(c *gin.Context) {
-	hidden, err := visibilityBody(c)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-	if err := h.svc.ToggleCategoryVisibility(c.Param("id"), hidden); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"hidden": hidden})
+	menuFixed(c)
 }
 
 // ─── Dongeng Pages ────────────────────────────────────────────────────────────

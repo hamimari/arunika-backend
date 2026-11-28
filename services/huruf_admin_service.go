@@ -362,40 +362,25 @@ func (s *HurufAdminService) SetHidden(adminID, id uuid.UUID, hidden bool) error 
 	})
 }
 
-// SetFree makes id the only free letter, or, with free false, makes it
-// premium again (leaving no free letter if it was the free one).
+// SetFree sets whether a letter opens without Akses Premium. Any number of
+// letters may be free.
 func (s *HurufAdminService) SetFree(adminID, id uuid.UUID, free bool) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		l, err := lockLetter(tx, id)
 		if err != nil {
 			return err
 		}
-		if !free {
-			if err := tx.Model(l).Updates(map[string]interface{}{
-				"is_free": false, "updated_by": adminID, "updated_at": time.Now(),
-			}).Error; err != nil {
-				return err
-			}
-			return s.audit.Record(tx, adminID, AuditUnsetFree, "letter", id.String(),
-				map[string]interface{}{"is_free": l.IsFree}, map[string]interface{}{"is_free": false})
-		}
-		var previous []string
-		if err := tx.Model(&models.Letter{}).Where("is_free AND id <> ?", id).
-			Pluck("upper", &previous).Error; err != nil {
-			return err
-		}
-		// Clear first: the partial unique index allows only one free row.
-		if err := tx.Model(&models.Letter{}).Where("is_free AND id <> ?", id).
-			Update("is_free", false).Error; err != nil {
-			return err
-		}
 		if err := tx.Model(l).Updates(map[string]interface{}{
-			"is_free": true, "updated_by": adminID, "updated_at": time.Now(),
+			"is_free": free, "updated_by": adminID, "updated_at": time.Now(),
 		}).Error; err != nil {
 			return err
 		}
-		return s.audit.Record(tx, adminID, AuditSetFree, "letter", id.String(),
-			map[string]interface{}{"free": previous}, map[string]interface{}{"free": l.Upper})
+		action := AuditSetFree
+		if !free {
+			action = AuditUnsetFree
+		}
+		return s.audit.Record(tx, adminID, action, "letter", id.String(),
+			map[string]interface{}{"is_free": l.IsFree}, map[string]interface{}{"is_free": free})
 	})
 }
 

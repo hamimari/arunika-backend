@@ -43,6 +43,16 @@ type Config struct {
 	Production    bool
 }
 
+// defaultLocalDir is where development uploads live without MEDIA_LOCAL_DIR:
+// ~/.arunika/media. Not the OS temp dir, which macOS empties on its own and
+// leaves the database pointing at files that 404.
+func defaultLocalDir() string {
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return filepath.Join(home, ".arunika", "media")
+	}
+	return filepath.Join(os.TempDir(), "arunika-media")
+}
+
 // ConfigFromEnv reads MEDIA_* (and APP_ENV) with development defaults.
 func ConfigFromEnv() Config {
 	c := Config{
@@ -60,7 +70,7 @@ func ConfigFromEnv() Config {
 	}
 	if c.Driver == DriverLocal {
 		if c.LocalDir == "" {
-			c.LocalDir = filepath.Join(os.TempDir(), "arunika-media")
+			c.LocalDir = defaultLocalDir()
 		}
 		// A relative URL: each client resolves it against the API host it
 		// called, so a phone on ngrok and the backoffice on localhost both

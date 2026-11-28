@@ -163,6 +163,13 @@ func (h *CartHandler) CreateOrder(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "unsupported store"})
 		return
 	}
+	// Reject an oversized list before any DB work: every item costs queries
+	// inside the checkout transaction, which holds a pooled connection and
+	// the per-user advisory lock.
+	if len(req.Items) > services.CartMaxItems {
+		h.respondErr(c, "CreateOrder", services.ErrCartFull)
+		return
+	}
 	var productIDs []uuid.UUID
 	if len(req.Items) > 0 {
 		for _, it := range req.Items {

@@ -168,7 +168,9 @@ func TestGrantForPaidOrder_RenewalStacksFromPreviousExpiry(t *testing.T) {
 
 func TestHandlePlayRTDN_Canceled_TurnsOffAutoRenew(t *testing.T) {
 	gormDB, mock := setupMockDB(t)
-	svc := &PaymentService{db: gormDB, entitlementService: NewEntitlementService(gormDB), playVerifier: &fakePlayVerifier{}}
+	// Google confirms auto-renew is off.
+	fake := &fakePlayVerifier{sub: &PlaySubscriptionPurchase{ExpiryTimeMillis: "4102444800000", AutoRenewing: false}}
+	svc := &PaymentService{db: gormDB, entitlementService: NewEntitlementService(gormDB), playVerifier: fake}
 
 	orderID := uuid.New()
 	userID := uuid.New()
