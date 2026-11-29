@@ -79,10 +79,20 @@ func (s *AccountDeletionService) DeleteAccount(userID uuid.UUID) error {
 			// Not left to a cascade: the parents row is anonymised, not
 			// removed.
 			{&models.UserConsent{}, "user_id"},
+			// Sign-in identities go too, so the same Google account can
+			// sign up afresh later.
+			{&models.UserIdentity{}, "user_id"},
 		} {
 			if err := tx.Where(del.col+" = ?", userID).Delete(del.table).Error; err != nil {
 				return fmt.Errorf("delete %T: %w", del.table, err)
 			}
+		}
+
+		// Sign-in history is kept for its 90 days but no longer points at
+		// the person.
+		if err := tx.Model(&models.AuthEvent{}).Where("user_id = ?", userID).
+			Update("user_id", nil).Error; err != nil {
+			return fmt.Errorf("anonymise auth events: %w", err)
 		}
 
 		// Orders/Payments are intentionally left in place (accounting
@@ -106,6 +116,8 @@ func (s *AccountDeletionService) DeleteAccount(userID uuid.UUID) error {
 			"address":       "",
 			"city":          "",
 			"is_deleted":    true,
+			// Proof of the old address means nothing for the placeholder.
+			"email_verified_at": nil,
 		}).Error
 	})
 }

@@ -1,6 +1,10 @@
 package registry
 
 import (
+	"log/slog"
+	"os"
+	"strings"
+
 	"arunika_backend/services"
 	"arunika_backend/storage"
 	"github.com/redis/go-redis/v9"
@@ -43,6 +47,9 @@ type ServiceRegistry struct {
 	HurufAdminService      *services.HurufAdminService
 	AngkaService           *services.AngkaService
 	AngkaAdminService      *services.AngkaAdminService
+	GoogleAuthService      *services.GoogleAuthService
+	LoginMethodsService    *services.LoginMethodsService
+	AuthEventService       *services.AuthEventService
 	// MediaLocalDir is set when media are stored on local disk (dev, e2e)
 	// and served by the API under /media.
 	MediaLocalDir string
@@ -63,9 +70,15 @@ func NewServiceRegistry(db *gorm.DB, redis *redis.Client) *ServiceRegistry {
 	}
 	auditSvc := services.NewAuditService(db)
 	assetSvc := services.NewAssetService(db, store, auditSvc)
+
+	authSvc := services.NewAuthService(db, redis)
+	authEventSvc := services.NewAuthEventService(db)
+	identityStore := services.NewIdentityStore(db)
+	authMailer := services.NewAuthMailer()
+	googleVerifier := googleVerifierFromEnv()
 	return &ServiceRegistry{
 		DB:                     db,
-		AuthService:            services.NewAuthService(db, redis),
+		AuthService:            authSvc,
 		AdminAuthService:       services.NewAdminAuthService(db, redis),
 		AdminContentService:    services.NewAdminContentService(db),
 		AdminAnalyticsService:  services.NewAdminAnalyticsService(db, redis),
@@ -100,5 +113,24 @@ func NewServiceRegistry(db *gorm.DB, redis *redis.Client) *ServiceRegistry {
 		AngkaService:           services.NewAngkaService(db, assetSvc, entitlementSvc),
 		AngkaAdminService:      services.NewAngkaAdminService(db, assetSvc, auditSvc),
 		MediaLocalDir:          mediaDir,
+		GoogleAuthService: services.NewGoogleAuthService(googleVerifier, identityStore, authSvc,
+			featureFlagSvc, authEventSvc, authMailer, redis),
+		LoginMethodsService: services.NewLoginMethodsService(googleVerifier, identityStore,
+			featureFlagSvc, authEventSvc, authMailer, auditSvc, redis),
+		AuthEventService: authEventSvc,
 	}
+}
+
+// googleVerifierFromEnv builds the Google ID token verifier. Without
+// GOOGLE_WEB_CLIENT_ID (the web OAuth client id the app passes as
+// serverClientId) there is no audience to check, so Google sign-in answers
+// 503 instead of accepting tokens minted for someone else's app.
+// GOOGLE_CERTS_URL is for tests only.
+func googleVerifierFromEnv() services.GoogleTokenVerifier {
+	clientID := strings.TrimSpace(os.Getenv("GOOGLE_WEB_CLIENT_ID"))
+	if clientID == "" {
+		slog.Warn("GOOGLE_WEB_CLIENT_ID is not set: Google sign-in is disabled")
+		return nil
+	}
+	return services.NewGoogleTokenVerifier(clientID, os.Getenv("GOOGLE_CERTS_URL"))
 }

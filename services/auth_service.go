@@ -3,6 +3,7 @@ package services
 import (
 	"arunika_backend/models"
 	"arunika_backend/utils"
+	"context"
 	"errors"
 	"fmt"
 	"github.com/gin-gonic/gin"
@@ -13,6 +14,7 @@ import (
 	"html/template"
 	"log/slog"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -128,8 +130,12 @@ func (s *AuthService) Signup(request models.Parent) (models.Parent, error) {
 		return models.Parent{}, errors.New("email address already taken")
 	}
 
-	if existing, _ := models.FindUserByPhoneNumber(s.db, request.PhoneNumber); existing != nil {
-		return models.Parent{}, errors.New("phone number already taken")
+	// Phone is optional; many accounts have none, so only a real number
+	// can collide.
+	if request.PhoneNumber != "" {
+		if existing, _ := models.FindUserByPhoneNumber(s.db, request.PhoneNumber); existing != nil {
+			return models.Parent{}, errors.New("phone number already taken")
+		}
 	}
 
 	if err := s.db.Create(&request).Error; err != nil {
@@ -209,6 +215,10 @@ func (s *AuthService) RevokeToken(ctx *gin.Context, jti string, exp time.Time) e
 // oracle. Real failures (DB/email) are returned so they can be logged
 // server-side, but are never turned into a different client-visible outcome.
 func (s *AuthService) ForgotPassword(email string) error {
+	if s.forgotPasswordLimited(email) {
+		slog.Info("password reset withheld: per-email limit reached")
+		return nil
+	}
 	var user models.Parent
 	if err := s.db.Where("email_address = ?", email).First(&user).Error; err != nil {
 		return nil
@@ -226,6 +236,13 @@ func (s *AuthService) ForgotPassword(email string) error {
 	if !user.EmailVerified {
 		slog.Info("password reset withheld: email not verified", "user_id", user.ID)
 		return nil
+	}
+
+	// A Google-only account has no password to reset. It gets an email
+	// explaining how to sign in instead (PRD R5.2); the response is the same
+	// as every other branch.
+	if !user.HasPassword() {
+		return sendGoogleOnlyResetEmail(user.EmailAddress, user.Name)
 	}
 
 	// Invalidate any previously issued, still-valid reset tokens for this
@@ -258,6 +275,28 @@ func (s *AuthService) ForgotPassword(email string) error {
 	// read a "SMTP_PASSWORD" variable that was never set anywhere in this
 	// codebase — every password-reset email silently failed to send.
 	return SendGenericEmail(user.EmailAddress, subject, body)
+}
+
+// ForgotPasswordPerEmailLimit caps reset emails to one address per hour, on
+// top of the per-IP route limit, so rotating IPs cannot mail-bomb a parent.
+const ForgotPasswordPerEmailLimit = 3
+
+// forgotPasswordLimited counts requests per address. Redis errors fail open,
+// like the other limits.
+func (s *AuthService) forgotPasswordLimited(email string) bool {
+	if s.redis == nil {
+		return false
+	}
+	ctx := context.Background()
+	key := "forgot-email:" + strings.ToLower(strings.TrimSpace(email))
+	n, err := s.redis.Incr(ctx, key).Result()
+	if err != nil {
+		return false
+	}
+	if n == 1 {
+		s.redis.Expire(ctx, key, time.Hour)
+	}
+	return n > ForgotPasswordPerEmailLimit
 }
 
 func (s *AuthService) ResetPassword(token, newPassword string) error {

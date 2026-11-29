@@ -4,6 +4,7 @@ import (
 	"arunika_backend/models"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -127,11 +128,30 @@ func (s *UserService) updateUserTx(req *models.Parent) (*models.Parent, error) {
 		}
 
 		// 2. Update parent fields
+		//
+		// A new address is unproven, whatever was true of the old one. If the
+		// verification state carried over, an account could take any unused
+		// address and then capture that person's Google sign-in through
+		// automatic linking (and its password reset mail would go there).
+		emailChanged := !strings.EqualFold(strings.TrimSpace(parent.EmailAddress), strings.TrimSpace(req.EmailAddress))
 		parent.Name = req.Name
 		parent.PhoneNumber = req.PhoneNumber
 		parent.EmailAddress = req.EmailAddress
 		parent.City = req.City
 		parent.Address = req.Address
+		if emailChanged {
+			parent.EmailVerified = false
+			parent.EmailVerifiedAt = nil
+			if err := tx.Model(&models.UserIdentity{}).
+				Where("user_id = ? AND provider = ?", parent.ID, models.IdentityProviderPassword).
+				Updates(map[string]interface{}{
+					"provider_subject": strings.ToLower(strings.TrimSpace(req.EmailAddress)),
+					"email":            req.EmailAddress,
+					"email_verified":   false,
+				}).Error; err != nil {
+				return err
+			}
+		}
 
 		// 3. Diff children
 		existing := make(map[uuid.UUID]*models.Children)

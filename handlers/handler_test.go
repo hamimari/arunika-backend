@@ -1269,6 +1269,9 @@ func TestAuthHandler_SignUp_TokenGenerationFails_Returns500(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
 	mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO "children"`)).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
+	// The password sign-in identity is created with the account.
+	mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO "user_identities"`)).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
 	mock.ExpectCommit()
 
 	body := `{

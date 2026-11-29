@@ -25,10 +25,28 @@ type RefreshTokenRequest struct {
 
 type AuthHandler struct {
 	service *services.AuthService
+	events  services.AuthEventRecorder
 }
 
 func NewAuthHandler(s *services.AuthService) *AuthHandler {
 	return &AuthHandler{service: s}
+}
+
+// WithAuthEvents records password logins in the sign-in history. Optional
+// so handler tests need no DB expectations for it.
+func (h *AuthHandler) WithAuthEvents(ev services.AuthEventRecorder) *AuthHandler {
+	h.events = ev
+	return h
+}
+
+func (h *AuthHandler) recordLogin(c *gin.Context, userID *uuid.UUID, email, result string) {
+	if h.events == nil {
+		return
+	}
+	h.events.Record(services.AuthEventInput{
+		UserID: userID, Email: email, Provider: models.IdentityProviderPassword,
+		Result: result, IP: c.ClientIP(), UserAgent: c.Request.UserAgent(),
+	})
 }
 
 type LoginRequest struct {
@@ -37,11 +55,13 @@ type LoginRequest struct {
 }
 
 type SignUpRequest struct {
-	Name         string  `json:"name" binding:"required"`
-	PhoneNumber  string  `json:"phone_number" binding:"required"`
+	Name string `json:"name" binding:"required"`
+	// Phone, address and city are optional: address is asked at checkout
+	// instead (PRD R4.1), and many parents prefer not to give a phone.
+	PhoneNumber  string  `json:"phone_number"`
 	EmailAddress string  `json:"email_address" binding:"required"`
-	Address      string  `json:"address" binding:"required"`
-	City         string  `json:"city" binding:"required"`
+	Address      string  `json:"address"`
+	City         string  `json:"city"`
 	Password     string  `json:"password" binding:"required"`
 	Child        []Child `json:"child" binding:"required"`
 	// Consent is optional so app builds released before UU PDP consent
@@ -80,9 +100,11 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	user, err := h.service.ValidateCredentials(req.Email, req.Password)
 	if err != nil {
 		if errors.Is(err, services.ErrLoginLocked) {
+			h.recordLogin(c, nil, req.Email, models.AuthResultLocked)
 			c.JSON(http.StatusTooManyRequests, gin.H{"error": err.Error()})
 			return
 		}
+		h.recordLogin(c, nil, req.Email, models.AuthResultWrongPassword)
 		c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
 		return
 	}
@@ -93,6 +115,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
+	h.recordLogin(c, &user.ID, user.EmailAddress, models.AuthResultSuccess)
 	c.JSON(http.StatusOK, gin.H{
 		"access_token":  token,
 		"refresh_token": refreshToken,
@@ -164,6 +187,13 @@ func (h *AuthHandler) SignUp(c *gin.Context) {
 		Address:      req.Address,
 		City:         req.City,
 		Children:     children,
+		// Inserted with the parent in the same transaction.
+		Identities: []models.UserIdentity{{
+			Provider:        models.IdentityProviderPassword,
+			ProviderSubject: strings.ToLower(strings.TrimSpace(req.EmailAddress)),
+			Email:           req.EmailAddress,
+			LinkedVia:       models.LinkedViaSignup,
+		}},
 	}
 	if req.Consent != nil {
 		// The user id doesn't exist yet: GORM fills it in when it inserts
@@ -416,8 +446,10 @@ func (h *AuthHandler) ResendVerification(c *gin.Context) {
 		// (a verified address) is already met.
 		c.JSON(http.StatusOK, gin.H{"message": "Email is already verified."})
 	default:
+		// 503, not 500: the usual cause is the mail provider (a dependency)
+		// being down or unconfigured, and "try again later" is the remedy.
 		slog.Error("could not resend verification email", "user_id", userID, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{
+		c.JSON(http.StatusServiceUnavailable, gin.H{
 			"error": "Could not send the verification email. Please try again later.",
 		})
 	}

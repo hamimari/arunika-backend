@@ -47,6 +47,7 @@ func main() {
 	startPlayPurchaseReconciliation(svcRegistry.PaymentService)
 	startCartSettlement(svcRegistry.PaymentService)
 	startGrowthPurge(svcRegistry.GrowthService)
+	startAuthEventPrune(svcRegistry.AuthEventService)
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -112,6 +113,29 @@ func startGrowthPurge(gs *services.GrowthService) {
 		defer ticker.Stop()
 		for range ticker.C {
 			purge()
+		}
+	}()
+}
+
+// startAuthEventPrune deletes sign-in history older than 90 days, once at
+// startup and then daily.
+func startAuthEventPrune(es *services.AuthEventService) {
+	prune := func() {
+		n, err := es.Prune()
+		if err != nil {
+			slog.Error("auth event prune failed", "error", err)
+			return
+		}
+		if n > 0 {
+			slog.Info("auth event prune completed", "deleted", n)
+		}
+	}
+	go func() {
+		prune()
+		ticker := time.NewTicker(24 * time.Hour)
+		defer ticker.Stop()
+		for range ticker.C {
+			prune()
 		}
 	}()
 }
