@@ -3,6 +3,7 @@ package services
 import (
 	"arunika_backend/models"
 	"arunika_backend/utils"
+	"context"
 	"errors"
 	"fmt"
 	"github.com/gin-gonic/gin"
@@ -13,6 +14,7 @@ import (
 	"html/template"
 	"log/slog"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -40,12 +42,17 @@ var ErrRefreshTokenInvalid = errors.New("invalid or expired refresh token")
 // issueTokens mints an access/refresh token pair and persists the refresh
 // token with a fresh expiry.
 func (s *AuthService) issueTokens(userId, email string) (string, string, error) {
-	token, refreshToken, err := utils.GenerateJWT(userId, email)
+	// The refresh token row's id doubles as the session id in the access
+	// token, so logout can find the row without the token carrying the
+	// refresh token itself.
+	sessionID := uuid.New()
+	token, refreshToken, err := utils.GenerateJWT(userId, email, sessionID.String())
 	if err != nil {
 		return "", "", err
 	}
 
 	refreshTokenEntity := models.RefreshToken{
+		BaseModel: models.BaseModel{ID: sessionID},
 		UserId:    userId,
 		Token:     refreshToken,
 		ExpiresAt: time.Now().Add(SessionLifetime),
@@ -123,8 +130,12 @@ func (s *AuthService) Signup(request models.Parent) (models.Parent, error) {
 		return models.Parent{}, errors.New("email address already taken")
 	}
 
-	if existing, _ := models.FindUserByPhoneNumber(s.db, request.PhoneNumber); existing != nil {
-		return models.Parent{}, errors.New("phone number already taken")
+	// Phone is optional; many accounts have none, so only a real number
+	// can collide.
+	if request.PhoneNumber != "" {
+		if existing, _ := models.FindUserByPhoneNumber(s.db, request.PhoneNumber); existing != nil {
+			return models.Parent{}, errors.New("phone number already taken")
+		}
 	}
 
 	if err := s.db.Create(&request).Error; err != nil {
@@ -155,20 +166,35 @@ func (s *AuthService) CheckAvailability(email, phone string) (emailTaken bool, p
 	return emailTaken, phoneTaken, nil
 }
 
+// ValidateCredentials checks an email/password pair. After LoginMaxFailures
+// wrong attempts on one email it returns ErrLoginLocked for
+// LoginLockoutWindow, even for the right password.
 func (s *AuthService) ValidateCredentials(email string, password string) (*models.Parent, error) {
+	lockout := loginLockout{rdb: s.redis, scope: "user"}
+	if lockout.locked(email) {
+		return nil, ErrLoginLocked
+	}
 	user, _ := models.FindUserByEmail(s.db, email)
 	if user == nil || user.IsDeleted || !models.CheckPassword(user.Password, password) {
+		lockout.fail(email)
 		return nil, errors.New("invalid credential")
 	}
+	lockout.reset(email)
 	return user, nil
 }
 
-func (s *AuthService) Logout(ctx *gin.Context, token string, jti string, exp time.Time) error {
-	err := models.DeleteByToken(s.db, token)
-	if err != nil {
-		return errors.New("token not found")
+// Logout ends the session the access token belongs to: it deletes that
+// session's refresh token (sessionID is the token's sid claim) and
+// blacklists the access token itself until it expires.
+//
+// An access token minted before sessions had an id (empty sessionID) is
+// still revoked; its refresh token lapses on its own.
+func (s *AuthService) Logout(ctx *gin.Context, userID, sessionID, jti string, exp time.Time) error {
+	if sessionID != "" {
+		if err := models.DeleteRefreshTokenByID(s.db, sessionID, userID); err != nil {
+			return errors.New("token not found")
+		}
 	}
-
 	return s.RevokeToken(ctx, jti, exp)
 }
 
@@ -189,6 +215,10 @@ func (s *AuthService) RevokeToken(ctx *gin.Context, jti string, exp time.Time) e
 // oracle. Real failures (DB/email) are returned so they can be logged
 // server-side, but are never turned into a different client-visible outcome.
 func (s *AuthService) ForgotPassword(email string) error {
+	if s.forgotPasswordLimited(email) {
+		slog.Info("password reset withheld: per-email limit reached")
+		return nil
+	}
 	var user models.Parent
 	if err := s.db.Where("email_address = ?", email).First(&user).Error; err != nil {
 		return nil
@@ -206,6 +236,13 @@ func (s *AuthService) ForgotPassword(email string) error {
 	if !user.EmailVerified {
 		slog.Info("password reset withheld: email not verified", "user_id", user.ID)
 		return nil
+	}
+
+	// A Google-only account has no password to reset. It gets an email
+	// explaining how to sign in instead (PRD R5.2); the response is the same
+	// as every other branch.
+	if !user.HasPassword() {
+		return sendGoogleOnlyResetEmail(user.EmailAddress, user.Name)
 	}
 
 	// Invalidate any previously issued, still-valid reset tokens for this
@@ -238,6 +275,28 @@ func (s *AuthService) ForgotPassword(email string) error {
 	// read a "SMTP_PASSWORD" variable that was never set anywhere in this
 	// codebase — every password-reset email silently failed to send.
 	return SendGenericEmail(user.EmailAddress, subject, body)
+}
+
+// ForgotPasswordPerEmailLimit caps reset emails to one address per hour, on
+// top of the per-IP route limit, so rotating IPs cannot mail-bomb a parent.
+const ForgotPasswordPerEmailLimit = 3
+
+// forgotPasswordLimited counts requests per address. Redis errors fail open,
+// like the other limits.
+func (s *AuthService) forgotPasswordLimited(email string) bool {
+	if s.redis == nil {
+		return false
+	}
+	ctx := context.Background()
+	key := "forgot-email:" + strings.ToLower(strings.TrimSpace(email))
+	n, err := s.redis.Incr(ctx, key).Result()
+	if err != nil {
+		return false
+	}
+	if n == 1 {
+		s.redis.Expire(ctx, key, time.Hour)
+	}
+	return n > ForgotPasswordPerEmailLimit
 }
 
 func (s *AuthService) ResetPassword(token, newPassword string) error {

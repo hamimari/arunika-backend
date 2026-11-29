@@ -74,6 +74,8 @@ func TestAuthHandler_SignUp_WithConsent_InsertsConsentRowsWithAccount(t *testing
 	mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO "user_consents"`)).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).
 			AddRow(uuid.New()).AddRow(uuid.New()).AddRow(uuid.New()))
+	mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO "user_identities"`)).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
 	mock.ExpectCommit()
 
 	postSignup(h, `, "consent": {"terms_version": "2026-10-01", "privacy_version": "2026-10-01", "parental_version": "2026-10-01"}`)

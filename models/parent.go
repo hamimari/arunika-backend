@@ -1,6 +1,8 @@
 package models
 
 import (
+	"time"
+
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
@@ -28,7 +30,21 @@ type Parent struct {
 	// entitlements key off the user ID, so an unverified account still has
 	// access to everything it paid for.
 	EmailVerified bool `gorm:"column:email_verified;not null;default:false" json:"email_verified"`
+	// EmailVerifiedAt is set only by real proof of control: a consumed
+	// verification token, a Google-verified sign-up, or a password-confirmed
+	// Google link. Accounts grandfathered by V55 have EmailVerified but no
+	// EmailVerifiedAt, and automatic Google linking requires this field.
+	EmailVerifiedAt *time.Time `gorm:"column:email_verified_at" json:"-"`
+	// Identities are inserted with the parent at sign-up, in the same
+	// transaction, after Children and Consents (GORM saves has-many
+	// associations in field order).
+	Identities []UserIdentity `json:"-" gorm:"foreignKey:UserID"`
 }
+
+// HasPassword reports whether the account can sign in with a password.
+// Google-only accounts store an empty string (the column is nullable, but
+// the model is a plain string), which bcrypt can never match.
+func (p *Parent) HasPassword() bool { return p.Password != "" }
 
 func FindUserByEmail(db *gorm.DB, email string) (*Parent, error) {
 	var user Parent

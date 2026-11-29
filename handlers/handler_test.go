@@ -317,8 +317,8 @@ func TestCategoryHandler_GetCategories_Success(t *testing.T) {
 		"id", "name", "image_url", "created_at", "updated_at", "is_deleted",
 	}).AddRow(id, "Fabel", "https://img/f.png", now, now, false)
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "categories" WHERE is_deleted = $1 AND hidden = $2`)).
-		WithArgs(false, false).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "categories" WHERE is_deleted = $1 AND key IS NOT NULL ORDER BY key`)).
+		WithArgs(false).
 		WillReturnRows(rows)
 
 	w := httptest.NewRecorder()
@@ -335,8 +335,8 @@ func TestCategoryHandler_GetCategories_DBError(t *testing.T) {
 	svc := services.NewCategoryService(gormDB)
 	h := NewCategoryHandler(svc)
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "categories" WHERE is_deleted = $1 AND hidden = $2`)).
-		WithArgs(false, false).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "categories" WHERE is_deleted = $1 AND key IS NOT NULL ORDER BY key`)).
+		WithArgs(false).
 		WillReturnError(gorm.ErrInvalidDB)
 
 	w := httptest.NewRecorder()
@@ -915,65 +915,43 @@ func TestAdminContentHandler_ToggleBadgeVisibility_Success(t *testing.T) {
 
 // ── Category CRUD ──
 
-func TestAdminContentHandler_CreateCategory_Success(t *testing.T) {
+func TestAdminContentHandler_CategoryCreateDeleteHide_AreRefused(t *testing.T) {
 	_, mock, h := setupContentHandler(t)
+	id := uuid.New().String()
 
-	mock.ExpectBegin()
-	mock.ExpectQuery(`INSERT INTO "categories"`).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
-	mock.ExpectCommit()
+	for name, call := range map[string]func(*gin.Context){
+		"create":     h.CreateCategory,
+		"delete":     h.DeleteCategory,
+		"visibility": h.ToggleCategoryVisibility,
+	} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodPost, "/admin/content/categories/"+id, strings.NewReader(`{"name":"X","hidden":true}`))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Params = gin.Params{{Key: "id", Value: id}}
 
-	body := `{"name":"Legenda","image_url":"https://img/legenda.png"}`
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest(http.MethodPost, "/admin/content/categories", strings.NewReader(body))
-	c.Request.Header.Set("Content-Type", "application/json")
+		call(c)
 
-	h.CreateCategory(c)
-
-	assert.Equal(t, http.StatusCreated, w.Code)
+		assert.Equal(t, http.StatusConflict, w.Code, name)
+		assert.Contains(t, w.Body.String(), `"MENU_FIXED"`, name)
+	}
+	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestAdminContentHandler_DeleteCategory_Success(t *testing.T) {
-	_, mock, h := setupContentHandler(t)
-
+func TestAdminContentHandler_UpdateCategory_BadImageIs400(t *testing.T) {
+	_, _, h := setupContentHandler(t)
 	id := uuid.New().String()
-	mock.ExpectBegin()
-	mock.ExpectExec(`UPDATE "categories" SET "is_deleted"=\$1,"updated_at"=\$2 WHERE id = \$3`).
-		WithArgs(true, sqlmock.AnyArg(), id).
-		WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectCommit()
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest(http.MethodDelete, "/admin/content/categories/"+id, nil)
-	c.Params = gin.Params{{Key: "id", Value: id}}
-
-	h.DeleteCategory(c)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-}
-
-func TestAdminContentHandler_ToggleCategoryVisibility_Success(t *testing.T) {
-	_, mock, h := setupContentHandler(t)
-
-	id := uuid.New().String()
-	mock.ExpectBegin()
-	mock.ExpectExec(`UPDATE "categories" SET "hidden"=\$1,"updated_at"=\$2 WHERE id = \$3`).
-		WithArgs(false, sqlmock.AnyArg(), id).
-		WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectCommit()
-
-	body := `{"hidden":false}`
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest(http.MethodPatch, "/admin/content/categories/"+id+"/visibility", strings.NewReader(body))
+	c.Request = httptest.NewRequest(http.MethodPut, "/admin/content/categories/"+id, strings.NewReader(`{"name":"Huruf","image_url":"http://x.com/a.png"}`))
 	c.Request.Header.Set("Content-Type", "application/json")
 	c.Params = gin.Params{{Key: "id", Value: id}}
 
-	h.ToggleCategoryVisibility(c)
+	h.UpdateCategory(c)
 
-	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), `"INVALID_URL"`)
 }
 
 // ── TracingItem CRUD ──
@@ -1290,6 +1268,9 @@ func TestAuthHandler_SignUp_TokenGenerationFails_Returns500(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO "parents"`)).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
 	mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO "children"`)).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
+	// The password sign-in identity is created with the account.
+	mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO "user_identities"`)).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
 	mock.ExpectCommit()
 

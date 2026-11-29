@@ -1,0 +1,55 @@
+# Caddy config for the VPS: TLS for all three sites, in front of the
+# containers from docker-compose.prod.yml. Caddy gets and renews the Let's
+# Encrypt certificates itself once DNS points here and ports 80/443 are open.
+#
+#   sudo cp deploy/Caddyfile /etc/caddy/Caddyfile && sudo systemctl reload caddy
+#
+# The landing site is plain static files: copy the arunika-landing repo's
+# contents to /srv/haloarunika.
+
+(common) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+	log {
+		output file /var/log/caddy/{args[0]}.log {
+			roll_size 10MiB
+			roll_keep 5
+		}
+	}
+}
+
+www.haloarunika.com {
+	redir https://haloarunika.com{uri} permanent
+}
+
+haloarunika.com {
+	import common landing
+	root * /srv/haloarunika
+	file_server
+	# Pack images are admin-entered URLs, hence img-src https:. Inline style
+	# attributes are used on the legal pages.
+	header {
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://api.haloarunika.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		X-Frame-Options "DENY"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	}
+	@static path *.css *.js *.png *.jpg *.jpeg *.webp *.svg *.ico
+	header @static Cache-Control "public, max-age=86400"
+}
+
+# The backoffice's own nginx sends its CSP and security headers.
+admin.haloarunika.com {
+	import common admin
+	reverse_proxy 127.0.0.1:3000
+}
+
+# SecurityHeadersMiddleware sets the API's headers.
+api.haloarunika.com {
+	import common api
+	reverse_proxy 127.0.0.1:8080
+}

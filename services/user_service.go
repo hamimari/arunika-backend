@@ -4,6 +4,7 @@ import (
 	"arunika_backend/models"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -127,11 +128,30 @@ func (s *UserService) updateUserTx(req *models.Parent) (*models.Parent, error) {
 		}
 
 		// 2. Update parent fields
+		//
+		// A new address is unproven, whatever was true of the old one. If the
+		// verification state carried over, an account could take any unused
+		// address and then capture that person's Google sign-in through
+		// automatic linking (and its password reset mail would go there).
+		emailChanged := !strings.EqualFold(strings.TrimSpace(parent.EmailAddress), strings.TrimSpace(req.EmailAddress))
 		parent.Name = req.Name
 		parent.PhoneNumber = req.PhoneNumber
 		parent.EmailAddress = req.EmailAddress
 		parent.City = req.City
 		parent.Address = req.Address
+		if emailChanged {
+			parent.EmailVerified = false
+			parent.EmailVerifiedAt = nil
+			if err := tx.Model(&models.UserIdentity{}).
+				Where("user_id = ? AND provider = ?", parent.ID, models.IdentityProviderPassword).
+				Updates(map[string]interface{}{
+					"provider_subject": strings.ToLower(strings.TrimSpace(req.EmailAddress)),
+					"email":            req.EmailAddress,
+					"email_verified":   false,
+				}).Error; err != nil {
+				return err
+			}
+		}
 
 		// 3. Diff children
 		existing := make(map[uuid.UUID]*models.Children)
@@ -152,12 +172,21 @@ func (s *UserService) updateUserTx(req *models.Parent) (*models.Parent, error) {
 				if !ok {
 					return fmt.Errorf("child %d not found", c.ID)
 				}
+				// Growth categories depend on birth date and sex.
+				profileChanged := !sameDate(child.DateOfBirth, dob) || child.Gender != c.Gender
 				child.Name = c.Name
 				child.DateOfBirth = dob
 				child.Gender = c.Gender
 				child.UpdatedAt = time.Now()
 				keepIDs = append(keepIDs, c.ID)
-				tx.Save(child)
+				if err := tx.Save(child).Error; err != nil {
+					return err
+				}
+				if profileChanged {
+					if err := RecomputeChildGrowth(tx, child); err != nil {
+						return err
+					}
+				}
 			} else {
 				// add new
 				newChildren = append(newChildren, models.Children{
@@ -202,4 +231,11 @@ func (s *UserService) alternativeBillingEnabled() bool {
 		return false
 	}
 	return flag.IsEnabled
+}
+
+// sameDate compares calendar dates, ignoring time of day and zone.
+func sameDate(a, b time.Time) bool {
+	ay, am, ad := a.Date()
+	by, bm, bd := b.Date()
+	return ay == by && am == bm && ad == bd
 }

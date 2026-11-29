@@ -97,80 +97,104 @@ func TestHorizontal_UserProfileOfAnotherUser_IsForbidden(t *testing.T) {
 	assert.NotContains(t, string(res.Body), b.Email)
 }
 
-// Growth records hang off a child, and the child belongs to a parent, so every
-// /growth route must check that the child is the caller's. A foreign child must
-// look exactly like a missing one.
+// Growth measurements hang off a child, and the child belongs to a parent, so
+// every /children/:childId/growth route must check that the child is the
+// caller's and that the measurement is that child's. A foreign child or
+// measurement must look exactly like a missing one.
 
-func TestHorizontal_GrowthRecordsOfAnotherUsersChild_CannotBeRead(t *testing.T) {
+// growthFixture gives b's child a usable profile and one measurement.
+func growthFixture(t *testing.T, env *Env, b *Account) (child uuid.UUID, m models.GrowthMeasurement) {
+	t.Helper()
+	child = env.ChildID(t, b)
+	require.NoError(t, env.DB.Model(&models.Children{}).Where("id = ?", child).
+		Updates(map[string]interface{}{"gender": "Laki-Laki", "date_of_birth": time.Now().AddDate(-3, 0, 0)}).Error)
+	w := 15.5
+	m = models.GrowthMeasurement{ChildID: child, MeasuredOn: time.Now().AddDate(0, -1, 0), WeightKg: &w, Position: "standing", AgeDays: 1065}
+	require.NoError(t, env.DB.Create(&m).Error)
+	return child, m
+}
+
+func TestHorizontal_GrowthOfAnotherUsersChild_CannotBeRead(t *testing.T) {
 	t.Parallel()
 	env := NewEnv(t)
 	a, b := env.Register(t), env.Register(t)
-	child := env.ChildID(t, b)
-	rec := models.GrowthRecord{ChildID: child, WeightKg: 15.5, HeightCm: 98, RecordedAt: time.Now()}
-	require.NoError(t, env.DB.Create(&rec).Error)
+	child, m := growthFixture(t, env, b)
 
-	own := env.GET("/growth?child_id="+child.String(), b.Token)
+	own := env.GET("/children/"+child.String()+"/growth", b.Token)
 	require.Equal(t, http.StatusOK, own.Code)
-	require.Contains(t, string(own.Body), rec.ID.String(), "sanity: the parent sees their child's records")
+	require.Contains(t, string(own.Body), m.ID.String(), "sanity: the parent sees their child's measurements")
 
-	res := env.GET("/growth?child_id="+child.String(), a.Token)
-
+	res := env.GET("/children/"+child.String()+"/growth", a.Token)
 	assert.Equal(t, http.StatusNotFound, res.Code)
-	assert.NotContains(t, string(res.Body), rec.ID.String())
+	assert.NotContains(t, string(res.Body), m.ID.String())
 
-	unknown := env.GET("/growth?child_id="+uuid.NewString(), a.Token)
+	unknown := env.GET("/children/"+uuid.NewString()+"/growth", a.Token)
 	assert.Equal(t, res.Code, unknown.Code, "a foreign child and a nonexistent one must be indistinguishable")
 	assert.JSONEq(t, string(res.Body), string(unknown.Body))
 }
 
-func TestHorizontal_GrowthRecordOfAnotherUsersChild_CannotBeCreated(t *testing.T) {
+func TestHorizontal_GrowthOfAnotherUsersChild_CannotBeCreated(t *testing.T) {
 	t.Parallel()
 	env := NewEnv(t)
 	a, b := env.Register(t), env.Register(t)
-	child := env.ChildID(t, b)
+	child, _ := growthFixture(t, env, b)
 
-	res := env.POST("/growth", a.Token, map[string]interface{}{
-		"child_id": child.String(), "weight_kg": 2, "height_cm": 2,
+	res := env.POST("/children/"+child.String()+"/growth/measurements", a.Token, map[string]interface{}{
+		"measured_on": time.Now().Format("2006-01-02"), "weight_kg": 2, "position": "standing",
 	})
 
 	assert.Equal(t, http.StatusNotFound, res.Code)
 	var count int64
-	env.DB.Model(&models.GrowthRecord{}).Where("child_id = ?", child).Count(&count)
-	assert.Zero(t, count, "nothing may be written to another user's child")
+	env.DB.Model(&models.GrowthMeasurement{}).Where("child_id = ?", child).Count(&count)
+	assert.Equal(t, int64(1), count, "nothing may be written to another user's child")
 }
 
-func TestHorizontal_GrowthRecordOfAnotherUsersChild_CannotBeEdited(t *testing.T) {
+func TestHorizontal_GrowthOfAnotherUsersChild_CannotBeEditedDeletedOrRestored(t *testing.T) {
 	t.Parallel()
 	env := NewEnv(t)
 	a, b := env.Register(t), env.Register(t)
-	child := env.ChildID(t, b)
-	rec := models.GrowthRecord{ChildID: child, WeightKg: 15.5, HeightCm: 98, RecordedAt: time.Now()}
-	require.NoError(t, env.DB.Create(&rec).Error)
+	child, m := growthFixture(t, env, b)
+	ownChild := env.ChildID(t, a)
+	base := "/children/" + child.String() + "/growth/measurements/" + m.ID.String()
+	// The attacker's own child id with the victim's measurement id.
+	mixed := "/children/" + ownChild.String() + "/growth/measurements/" + m.ID.String()
 
-	res := env.PUT("/growth/"+rec.ID.String(), a.Token, map[string]float64{"weight_kg": 1, "height_cm": 1})
+	for _, path := range []string{base, mixed} {
+		assert.Equal(t, http.StatusNotFound, env.PATCH(path, a.Token, map[string]float64{"weight_kg": 1}).Code, path)
+		assert.Equal(t, http.StatusNotFound, env.Do(http.MethodDelete, path, a.Token, nil).Code, path)
+	}
+	var after models.GrowthMeasurement
+	require.NoError(t, env.DB.First(&after, "id = ?", m.ID).Error)
+	assert.Equal(t, 15.5, *after.WeightKg, "the measurement must be unchanged")
+	assert.Nil(t, after.DeletedAt, "the measurement must not be deleted")
 
-	assert.Equal(t, http.StatusNotFound, res.Code)
-	var after models.GrowthRecord
-	require.NoError(t, env.DB.First(&after, "id = ?", rec.ID).Error)
-	assert.Equal(t, 15.5, after.WeightKg, "the record must be unchanged")
+	// Once the owner deletes it, the attacker cannot restore it either.
+	require.Equal(t, http.StatusNoContent, env.Do(http.MethodDelete, base, b.Token, nil).Code)
+	for _, path := range []string{base, mixed} {
+		assert.Equal(t, http.StatusNotFound, env.POST(path+"/restore", a.Token, nil).Code, path)
+	}
+	require.NoError(t, env.DB.First(&after, "id = ?", m.ID).Error)
+	assert.NotNil(t, after.DeletedAt, "the measurement must stay deleted")
 }
 
-func TestGrowth_OwnerCanStillReadCreateAndEdit(t *testing.T) {
+func TestGrowth_OwnerCanReadCreateEditDeleteAndRestore(t *testing.T) {
 	t.Parallel()
 	env := NewEnv(t)
 	parent := env.Register(t)
-	child := env.ChildID(t, parent)
+	child, _ := growthFixture(t, env, parent)
+	base := "/children/" + child.String() + "/growth"
 
-	created := env.POST("/growth", parent.Token, map[string]interface{}{
-		"child_id": child.String(), "weight_kg": 12, "height_cm": 90,
+	created := env.POST(base+"/measurements", parent.Token, map[string]interface{}{
+		"measured_on": time.Now().AddDate(0, 0, -1).Format("2006-01-02"), "weight_kg": 14, "position": "standing",
 	})
 	require.Equal(t, http.StatusCreated, created.Code, string(created.Body))
 	id := created.Data()["id"].(string)
 
-	edited := env.PUT("/growth/"+id, parent.Token, map[string]float64{"weight_kg": 13, "height_cm": 91})
-	assert.Equal(t, http.StatusOK, edited.Code, string(edited.Body))
+	assert.Equal(t, http.StatusOK, env.PATCH(base+"/measurements/"+id, parent.Token, map[string]float64{"weight_kg": 14.2}).Code)
+	assert.Equal(t, http.StatusNoContent, env.Do(http.MethodDelete, base+"/measurements/"+id, parent.Token, nil).Code)
+	assert.Equal(t, http.StatusOK, env.POST(base+"/measurements/"+id+"/restore", parent.Token, nil).Code)
 
-	list := env.GET("/growth?child_id="+child.String(), parent.Token)
+	list := env.GET(base, parent.Token)
 	require.Equal(t, http.StatusOK, list.Code)
 	assert.Contains(t, string(list.Body), id)
 }
@@ -178,6 +202,98 @@ func TestGrowth_OwnerCanStillReadCreateAndEdit(t *testing.T) {
 // ── 7.3 Vertical escalation: a user token on every admin route ──────────────
 
 var routeParam = regexp.MustCompile(`:[A-Za-z_]+`)
+
+// Huruf progress hangs off a child too: a foreign child must look exactly
+// like a missing one, for reads and writes.
+
+// publishFreeLetter publishes the seeded free letter A straight in the DB.
+func publishFreeLetter(t *testing.T, env *Env) string {
+	t.Helper()
+	admin := models.AdminUser{Email: "huruf-" + uuid.NewString() + "@example.test", PasswordHash: "x"}
+	require.NoError(t, env.DB.Create(&admin).Error)
+	var letter models.Letter
+	require.NoError(t, env.DB.Where("upper = 'A'").First(&letter).Error)
+	v := models.LetterVersion{LetterID: letter.ID, Version: 1, Content: letter.Draft, PublishedBy: admin.ID}
+	require.NoError(t, env.DB.Create(&v).Error)
+	require.NoError(t, env.DB.Model(&letter).Updates(map[string]interface{}{
+		"published_version_id": v.ID, "status": "published",
+	}).Error)
+	return letter.ID.String()
+}
+
+func TestHorizontal_HurufProgressOfAnotherUsersChild_CannotBeReadOrWritten(t *testing.T) {
+	t.Parallel()
+	env := NewEnv(t)
+	a, b := env.Register(t), env.Register(t)
+	letter := publishFreeLetter(t, env)
+	child := env.ChildID(t, b).String()
+
+	own := env.PUT("/children/"+child+"/huruf/progress/"+letter, b.Token, map[string]interface{}{"kenali_done": true})
+	require.Equal(t, http.StatusOK, own.Code, "sanity: the parent can record progress: %s", string(own.Body))
+
+	read := env.GET("/children/"+child+"/huruf/progress", a.Token)
+	assert.Equal(t, http.StatusNotFound, read.Code)
+	assert.NotContains(t, string(read.Body), letter)
+	unknown := env.GET("/children/"+uuid.NewString()+"/huruf/progress", a.Token)
+	assert.JSONEq(t, string(read.Body), string(unknown.Body), "a foreign child and a nonexistent one must be indistinguishable")
+
+	write := env.PUT("/children/"+child+"/huruf/progress/"+letter, a.Token, map[string]interface{}{"dengar_done": true})
+	assert.Equal(t, http.StatusNotFound, write.Code)
+	var row models.LetterProgress
+	require.NoError(t, env.DB.Where("child_id = ?", child).First(&row).Error)
+	assert.False(t, row.DengarDone, "the foreign write changed nothing")
+}
+
+// publishFreeAngkaLevel publishes a free one-object level straight in the DB.
+func publishFreeAngkaLevel(t *testing.T, env *Env) string {
+	t.Helper()
+	admin := models.AdminUser{Email: "angka-" + uuid.NewString() + "@example.test", PasswordHash: "x"}
+	require.NoError(t, env.DB.Create(&admin).Error)
+	obj := models.AngkaObject{Status: "published", Draft: models.JSONB(`{"name":"apel"}`), Content: models.JSONB(`{"name":"apel"}`)}
+	require.NoError(t, env.DB.Create(&obj).Error)
+	content := models.ToJSONB(models.AngkaLevelContent{
+		Name: "Hitung 1 sampai 5", Range: models.AngkaRange{Min: 1, Max: 5}, QuestionCount: 5,
+		ObjectIDs: []uuid.UUID{obj.ID}, Layout: "rows", Stars: models.AngkaStars{Three: 5, Two: 3},
+	})
+	level := models.AngkaLevel{SortOrder: 1, IsFree: true, Draft: content}
+	require.NoError(t, env.DB.Create(&level).Error)
+	v := models.AngkaLevelVersion{LevelID: level.ID, Version: 1, Content: content, PublishedBy: admin.ID}
+	require.NoError(t, env.DB.Create(&v).Error)
+	require.NoError(t, env.DB.Model(&level).Updates(map[string]interface{}{
+		"published_version_id": v.ID, "status": "published",
+	}).Error)
+	return level.ID.String()
+}
+
+func TestHorizontal_AngkaSessionsOfAnotherUsersChild_CannotBeReadOrWritten(t *testing.T) {
+	t.Parallel()
+	env := NewEnv(t)
+	a, b := env.Register(t), env.Register(t)
+	level := publishFreeAngkaLevel(t, env)
+	child := env.ChildID(t, b).String()
+	base := "/children/" + child + "/angka"
+
+	own := env.POST(base+"/sessions", b.Token, map[string]interface{}{"level_id": level})
+	require.Equal(t, http.StatusOK, own.Code, "sanity: the parent can start a session: %s", string(own.Body))
+	session := own.Data()["session_id"].(string)
+
+	read := env.GET(base+"/progress", a.Token)
+	assert.Equal(t, http.StatusNotFound, read.Code)
+	assert.NotContains(t, string(read.Body), session)
+	unknown := env.GET("/children/"+uuid.NewString()+"/angka/progress", a.Token)
+	assert.JSONEq(t, string(read.Body), string(unknown.Body), "a foreign child and a nonexistent one must be indistinguishable")
+
+	assert.Equal(t, http.StatusNotFound, env.POST(base+"/sessions", a.Token, map[string]interface{}{"level_id": level}).Code)
+	assert.Equal(t, http.StatusNotFound, env.PATCH(base+"/sessions/"+session, a.Token, map[string]int{"q": 1, "try": 1, "answer": 3}).Code)
+	assert.Equal(t, http.StatusNotFound, env.POST(base+"/sessions/"+session+"/complete", a.Token, nil).Code)
+
+	// Nor through the attacker's own child.
+	mine := "/children/" + env.ChildID(t, a).String() + "/angka/sessions/" + session
+	assert.Equal(t, http.StatusNotFound, env.PATCH(mine, a.Token, map[string]int{"q": 1, "try": 1, "answer": 3}).Code)
+	var stored models.AngkaSession
+	require.NoError(t, env.DB.Where("id = ?", session).First(&stored).Error)
+	assert.JSONEq(t, "[]", string(stored.Answers), "the foreign writes changed nothing")
+}
 
 // Iterating the live route table means a newly added /admin route is covered
 // the day it is registered, with no test to remember to write.

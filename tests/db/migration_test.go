@@ -68,8 +68,8 @@ func TestMigrations_AreNumberedWithoutGapsOrDuplicates(t *testing.T) {
 }
 
 // Repeatable migrations re-run on every Flyway invocation, so applying them
-// twice must leave the same state. R__init.sql TRUNCATEs and re-seeds demo
-// data, which is exactly why it is kept out of the shared template.
+// twice must leave the same state. R__init.sql seeds demo data, which is
+// exactly why it is kept out of the shared template.
 func TestMigrations_RepeatablesAreIdempotent(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

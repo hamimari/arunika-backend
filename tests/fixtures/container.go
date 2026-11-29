@@ -48,8 +48,7 @@ var (
 )
 
 // versionedMigration matches V<n>__name.sql. Repeatable (R__) migrations are
-// deliberately excluded from the template — R__init.sql TRUNCATEs tables and
-// inserts demo parents, children and AR cards, which would make row counts
+// deliberately excluded from the template — R__init.sql inserts demo parents, children and AR cards, which would make row counts
 // non-deterministic in every test. Repeatables are exercised on their own
 // database by TestMigrations_RepeatablesAreIdempotent instead.
 var versionedMigration = regexp.MustCompile(`^V(\d+)__.*\.sql$`)

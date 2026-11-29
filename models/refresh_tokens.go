@@ -36,6 +36,20 @@ func DeleteByToken(db *gorm.DB, token string) error {
 	return nil
 }
 
+// DeleteRefreshTokenByID deletes one session's refresh token. id is the sid
+// claim of an access token; scoping by userID means a token can only end
+// its own user's session.
+func DeleteRefreshTokenByID(db *gorm.DB, id, userID string) error {
+	result := db.Where("id = ? AND user_id = ?", id, userID).Delete(&RefreshToken{})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("no token found to delete")
+	}
+	return nil
+}
+
 // DeleteAllRefreshTokensByUserId revokes every session for a user — used
 // after a password reset so a leaked/compromised refresh token stops
 // working immediately instead of remaining valid for its full lifetime.

@@ -41,8 +41,18 @@ func (s *AccountDeletionService) DeleteAccount(userID uuid.UUID) error {
 		}
 
 		if len(childIDs) > 0 {
-			if err := tx.Where("child_id IN ?", childIDs).Delete(&models.GrowthRecord{}).Error; err != nil {
-				return fmt.Errorf("delete growth records: %w", err)
+			if err := tx.Where("child_id IN ?", childIDs).Delete(&models.GrowthMeasurement{}).Error; err != nil {
+				return fmt.Errorf("delete growth measurements: %w", err)
+			}
+			if err := tx.Where("child_id IN ?", childIDs).Delete(&models.LetterProgress{}).Error; err != nil {
+				return fmt.Errorf("delete letter progress: %w", err)
+			}
+			// Progress first: it points at the current session.
+			if err := tx.Where("child_id IN ?", childIDs).Delete(&models.AngkaLevelProgress{}).Error; err != nil {
+				return fmt.Errorf("delete angka progress: %w", err)
+			}
+			if err := tx.Where("child_id IN ?", childIDs).Delete(&models.AngkaSession{}).Error; err != nil {
+				return fmt.Errorf("delete angka sessions: %w", err)
 			}
 		}
 		if err := tx.Where("parent_id = ?", userID).Delete(&models.Children{}).Error; err != nil {
@@ -69,10 +79,20 @@ func (s *AccountDeletionService) DeleteAccount(userID uuid.UUID) error {
 			// Not left to a cascade: the parents row is anonymised, not
 			// removed.
 			{&models.UserConsent{}, "user_id"},
+			// Sign-in identities go too, so the same Google account can
+			// sign up afresh later.
+			{&models.UserIdentity{}, "user_id"},
 		} {
 			if err := tx.Where(del.col+" = ?", userID).Delete(del.table).Error; err != nil {
 				return fmt.Errorf("delete %T: %w", del.table, err)
 			}
+		}
+
+		// Sign-in history is kept for its 90 days but no longer points at
+		// the person.
+		if err := tx.Model(&models.AuthEvent{}).Where("user_id = ?", userID).
+			Update("user_id", nil).Error; err != nil {
+			return fmt.Errorf("anonymise auth events: %w", err)
 		}
 
 		// Orders/Payments are intentionally left in place (accounting
@@ -96,6 +116,8 @@ func (s *AccountDeletionService) DeleteAccount(userID uuid.UUID) error {
 			"address":       "",
 			"city":          "",
 			"is_deleted":    true,
+			// Proof of the old address means nothing for the placeholder.
+			"email_verified_at": nil,
 		}).Error
 	})
 }
