@@ -92,7 +92,9 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
 
-	authHandler := handlers.NewAuthHandler(reg.AuthService)
+	authHandler := handlers.NewAuthHandler(reg.AuthService).WithAuthEvents(reg.AuthEventService)
+	googleAuthHandler := handlers.NewGoogleAuthHandler(reg.GoogleAuthService)
+	loginMethodsHandler := handlers.NewLoginMethodsHandler(reg.LoginMethodsService)
 	auth := r.Group("/auth")
 	{
 		// Per-IP limits, generous enough for a carrier NAT. Repeated wrong
@@ -121,6 +123,17 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 			middlewares.JWTAuthMiddleware(rdb),
 			middlewares.RateLimitMiddleware(rdb, "resend-verification", 5, 15*time.Minute),
 			authHandler.ResendVerification)
+
+		// Masuk dengan Google. Limits follow docs/rfc/masuk-dengan-google.md;
+		// the ticket endpoints are also single-use per ticket.
+		auth.POST("/google", middlewares.RateLimitMiddleware(rdb, "auth-google", 20, time.Minute), googleAuthHandler.SignIn)
+		auth.POST("/google/link", middlewares.RateLimitMiddleware(rdb, "auth-google-link", 5, 15*time.Minute), googleAuthHandler.Link)
+		auth.POST("/complete-signup", middlewares.RateLimitMiddleware(rdb, "complete-signup", 5, 15*time.Minute), googleAuthHandler.CompleteSignup)
+		// Wrong answers also lock re-auth per user after 5 tries.
+		auth.POST("/reauth",
+			middlewares.JWTAuthMiddleware(rdb),
+			middlewares.RateLimitMiddleware(rdb, "reauth", 20, 15*time.Minute),
+			loginMethodsHandler.Reauth)
 	}
 	r.POST("/forgot-password", middlewares.RateLimitMiddleware(rdb, "forgot-password", 5, 15*time.Minute), authHandler.ForgotPassword)
 	r.POST("/reset-password", middlewares.RateLimitMiddleware(rdb, "reset-password", 10, 15*time.Minute), authHandler.ResetPassword)
@@ -128,7 +141,8 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 	// path as the POST above, different HTTP method, no conflict.
 	r.GET("/reset-password", authHandler.ResetPasswordPage)
 
-	userHandler := handlers.NewUserHandler(reg.UserService, reg.AccountDeletionService, reg.AuthService).WithConsent(reg.ConsentService).WithCart(reg.CartService)
+	userHandler := handlers.NewUserHandler(reg.UserService, reg.AccountDeletionService, reg.AuthService).
+		WithConsent(reg.ConsentService).WithCart(reg.CartService).WithReauth(reg.LoginMethodsService)
 	user := r.Group("/user")
 	user.Use(middlewares.JWTAuthMiddleware(rdb))
 	{
@@ -136,6 +150,12 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		user.PUT("", userHandler.UpdateUser)
 		user.DELETE("/me", userHandler.DeleteAccount)
 		user.POST("/consent", userHandler.RecordConsent)
+
+		// Profil › Keamanan akun
+		user.GET("/login-methods", loginMethodsHandler.List)
+		user.POST("/login-methods/google", loginMethodsHandler.LinkGoogle)
+		user.DELETE("/login-methods/:provider", loginMethodsHandler.Unlink)
+		user.POST("/password", middlewares.RateLimitMiddleware(rdb, "set-password", 10, 15*time.Minute), loginMethodsHandler.SetPassword)
 	}
 
 	arHandler := handlers.NewArHandler(reg.ArService)
@@ -363,6 +383,13 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		admin.GET("/users", adminUserHandler.ListUsers)
 		admin.GET("/users/:id", adminUserHandler.GetUserDetail)
 		admin.PATCH("/users/:id/permission", adminUserHandler.UpdatePermission)
+
+		// Akun pengguna (sign-in support). Never exposes secrets.
+		adminAccounts := handlers.NewAdminAccountHandler(reg.LoginMethodsService, reg.ConsentService, reg.AuthEventService)
+		admin.GET("/users/:id/login-methods", adminAccounts.ListLoginMethods)
+		admin.GET("/users/:id/consents", adminAccounts.ListConsents)
+		admin.GET("/users/:id/auth-events", adminAccounts.ListAuthEvents)
+		admin.DELETE("/users/:id/login-methods/google", adminAccounts.UnlinkGoogle)
 
 		// Campaigns
 		admin.GET("/campaigns", adminCampaignHandler.List)

@@ -23,7 +23,16 @@ var ErrLoginLocked = errors.New("too many failed sign-in attempts, try again lat
 
 type loginLockout struct {
 	rdb   *redis.Client
-	scope string // "user" or "admin", so the two logins don't share counters
+	scope string // "user", "admin" or "reauth", so counters are not shared
+	// max overrides LoginMaxFailures when set (re-auth allows fewer tries).
+	max int
+}
+
+func (l loginLockout) limit() int {
+	if l.max > 0 {
+		return l.max
+	}
+	return LoginMaxFailures
 }
 
 func (l loginLockout) key(email string) string {
@@ -37,7 +46,7 @@ func (l loginLockout) locked(email string) bool {
 		return false
 	}
 	n, err := l.rdb.Get(context.Background(), l.key(email)).Int()
-	return err == nil && n >= LoginMaxFailures
+	return err == nil && n >= l.limit()
 }
 
 // fail counts a failed attempt. The window starts at the first failure.

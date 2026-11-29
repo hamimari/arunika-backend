@@ -28,10 +28,16 @@ type ConsentInput struct {
 	ParentalVersion string `json:"parental_version"`
 }
 
-// Rows turns the input into consent rows, rejecting a payload that lacks any
-// version. The stored version is what the client sent, so the record shows
-// what the user was actually shown even if it is already out of date.
+// Rows turns the input into consent rows for email sign-up. See RowsFor.
 func (in ConsentInput) Rows(userID uuid.UUID, ip, userAgent string) ([]models.UserConsent, error) {
+	return in.RowsFor(userID, models.ConsentChannelEmailSignup, ip, userAgent)
+}
+
+// RowsFor turns the input into consent rows recorded as given through
+// channel, rejecting a payload that lacks any version. The stored version is
+// what the client sent, so the record shows what the user was actually shown
+// even if it is already out of date.
+func (in ConsentInput) RowsFor(userID uuid.UUID, channel, ip, userAgent string) ([]models.UserConsent, error) {
 	versions := []struct{ doc, version string }{
 		{models.ConsentDocTerms, in.TermsVersion},
 		{models.ConsentDocPrivacy, in.PrivacyVersion},
@@ -49,6 +55,7 @@ func (in ConsentInput) Rows(userID uuid.UUID, ip, userAgent string) ([]models.Us
 			Version:   version,
 			IPAddress: ip,
 			UserAgent: userAgent,
+			Channel:   channel,
 		})
 	}
 	return rows, nil
@@ -62,9 +69,10 @@ func NewConsentService(db *gorm.DB) *ConsentService {
 	return &ConsentService{db: db}
 }
 
-// Record appends consent rows for an existing user.
+// Record appends consent rows for an existing user, given in the app (the
+// re-consent screen).
 func (s *ConsentService) Record(userID uuid.UUID, in ConsentInput, ip, userAgent string) error {
-	rows, err := in.Rows(userID, ip, userAgent)
+	rows, err := in.RowsFor(userID, models.ConsentChannelInApp, ip, userAgent)
 	if err != nil {
 		return err
 	}
@@ -95,4 +103,12 @@ func (s *ConsentService) IsRequired(userID uuid.UUID) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// History returns every consent the user has given, newest first (backoffice
+// consent card, PRD B4). IP and user agent are never serialised.
+func (s *ConsentService) History(userID uuid.UUID) ([]models.UserConsent, error) {
+	var rows []models.UserConsent
+	err := s.db.Where("user_id = ?", userID).Order("accepted_at DESC").Find(&rows).Error
+	return rows, err
 }
