@@ -70,7 +70,7 @@ func (g *GoogleKeySource) refresh(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("fetch google certs: %w", err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
 		return fmt.Errorf("fetch google certs: status %d", res.StatusCode)
 	}
