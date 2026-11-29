@@ -45,5 +45,11 @@ Source docs: `docs/prd/masuk-dengan-google.md`, `docs/rfc/masuk-dengan-google.md
 
 - Families, invites and "Sedang hamil" depend on Keluarga (not on master);
   `complete-signup` creates parent + one born child until then.
-- Coverage ratchet is report-only; several packages are below `coverage-baseline.json`
-  already on the base branch. This branch raises handlers/services/models/middlewares.
+- CI "Unit tests": all tests pass, but the enforced coverage ratchet fails on routes,
+  services, storage and utils. They are already below `coverage-baseline.json` on the
+  `cart` base; this branch raises handlers/middlewares/models/services and lowers none
+  (numbers in PR #6). Fix with tests for the cart code or a baseline re-record when
+  cart lands (owner's call).
+- CI "Dependency vulnerabilities" also fails on master: bump go.opentelemetry.io/otel/trace
+  (≥ v1.47.0), github.com/klauspost/compress (≥ v1.20.2), golang.org/x/net (≥ v0.60.0) in a
+  separate chore PR.
