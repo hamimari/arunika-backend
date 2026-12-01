@@ -3,11 +3,13 @@ package services
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"arunika_backend/angkagen"
+	"arunika_backend/hurufpath"
 	"arunika_backend/models"
 
 	"github.com/google/uuid"
@@ -20,7 +22,7 @@ var (
 	ErrAngkaNumberNotFound  = errors.New("number not found")
 	ErrAngkaLevelNotFound   = errors.New("level not found")
 	ErrAngkaSessionNotFound = errors.New("session not found")
-	// ErrLevelLocked means the level's prerequisite isn't completed (409).
+	// ErrLevelLocked means the level before it isn't completed (409).
 	ErrLevelLocked = errors.New("complete the previous level first")
 	// ErrInvalidTry rejects a try that doesn't fit the session (422).
 	ErrInvalidTry = errors.New("try does not fit this session")
@@ -32,8 +34,8 @@ var (
 	// ErrObjectLastInLevel refuses hiding a published level's last visible
 	// object (409).
 	ErrObjectLastInLevel = errors.New("object is the last visible object of a published level")
-	// ErrLevelInUse refuses deleting a published or required level (409).
-	ErrLevelInUse = errors.New("level was published or is another level's prerequisite")
+	// ErrLevelInUse refuses deleting a published level (409).
+	ErrLevelInUse = errors.New("level was published")
 )
 
 // Publish limits (PRD BO-2, BO-3; design D6).
@@ -59,15 +61,61 @@ const (
 	AngkaDefaultHint    = "Sentuh {benda} satu per satu sambil menyebut 1, 2, 3…"
 )
 
-func defaultLevelContent(name string, prerequisite *uuid.UUID) models.AngkaLevelContent {
+// Default stars per answer method: a random guess on Pilih dari 3 is right
+// one time in three, so it needs more first-try answers.
+func defaultStars(mode string) models.AngkaStars {
+	if mode == models.AngkaAnswerPick3 {
+		return models.AngkaStars{Three: 10, Two: 8}
+	}
+	return models.AngkaStars{Three: 9, Two: 7}
+}
+
+// defaultMaxWrongTries is "Percobaan sebelum jawaban ditunjukkan".
+const defaultMaxWrongTries = 2
+
+// Age groups: levels are recommended for ages 3, 4, 5 and 6 (and up).
+const (
+	angkaMinAge = 3
+	angkaMaxAge = 6
+)
+
+// ageDefaultRange is the count range a new level for an age starts with.
+var ageDefaultRange = map[int]models.AngkaRange{
+	3: {Min: 1, Max: 3},
+	4: {Min: 1, Max: 5},
+	5: {Min: 6, Max: 10},
+	6: {Min: 11, Max: 20},
+}
+
+func clampAge(a int) int {
+	if a < angkaMinAge {
+		return angkaMinAge
+	}
+	if a > angkaMaxAge {
+		return angkaMaxAge
+	}
+	return a
+}
+
+func defaultLevelContent(name string, age int) models.AngkaLevelContent {
+	age = clampAge(age)
+	mode := models.AngkaAnswerPad
+	if age <= 4 {
+		mode = models.AngkaAnswerPick3
+	}
 	return models.AngkaLevelContent{
-		Name:           name,
-		PrerequisiteID: prerequisite,
-		Range:          models.AngkaRange{Min: 1, Max: 5},
-		QuestionCount:  10,
-		ObjectIDs:      []uuid.UUID{},
-		Layout:         angkagen.LayoutScatter,
-		Stars:          models.AngkaStars{Three: 9, Two: 7},
+		Name:          name,
+		Age:           age,
+		Range:         ageDefaultRange[age],
+		QuestionCount: 10,
+		AnswerMode:    mode,
+		ObjectIDs:     []uuid.UUID{},
+		Layout:        angkagen.LayoutRow,
+		Distractors:   models.AngkaDistractors{Min: 2, Max: 3, ObjectIDs: []uuid.UUID{}},
+		EasyFirst:     true,
+		WeakWeighting: true,
+		MaxWrongTries: defaultMaxWrongTries,
+		Stars:         defaultStars(mode),
 		Feedback: models.AngkaLevelFeedback{
 			Success: AngkaDefaultSuccess, Retry: AngkaDefaultRetry, Hint: AngkaDefaultHint,
 		},
@@ -86,12 +134,27 @@ func parseNumber(raw []byte) models.AngkaNumberContent {
 	return c
 }
 
+// parseLevel reads level content, filling what older content lacks: the
+// number pad, the v1 layout names, empty lists, and the age from v1.1's
+// stage (1 → 3 … 4 → 6).
 func parseLevel(raw []byte) models.AngkaLevelContent {
 	var c models.AngkaLevelContent
 	_ = json.Unmarshal(raw, &c)
 	if c.ObjectIDs == nil {
 		c.ObjectIDs = []uuid.UUID{}
 	}
+	if c.Distractors.ObjectIDs == nil {
+		c.Distractors.ObjectIDs = []uuid.UUID{}
+	}
+	if c.AnswerMode == "" {
+		c.AnswerMode = models.AngkaAnswerPad
+	}
+	c.Layout = angkagen.NormalizeLayout(c.Layout)
+	if c.Age == 0 && c.LegacyStage > 0 {
+		c.Age = c.LegacyStage + angkaMinAge - 1
+	}
+	c.LegacyStage = 0
+	c.Age = clampAge(c.Age)
 	return c
 }
 
@@ -126,22 +189,118 @@ func normalizeObject(c *models.AngkaObjectContent) {
 func normalizeNumber(c *models.AngkaNumberContent) {
 	c.Name = strings.TrimSpace(c.Name)
 	trimMedia(c.AudioAssetID, &c.AudioURL)
+	if t := c.Tebalkan; t != nil {
+		if t.Strokes == nil {
+			t.Strokes = []models.LetterStroke{}
+		}
+		sortStrokes(t.Strokes)
+		if t.Tolerance == "" {
+			t.Tolerance = models.AngkaToleranceLoose
+		}
+		t.Feedback.Title = strings.TrimSpace(t.Feedback.Title)
+		t.Feedback.WrongDirection = strings.TrimSpace(t.Feedback.WrongDirection)
+		t.Feedback.Body = strings.TrimSpace(t.Feedback.Body)
+	}
 }
 
-func normalizeLevel(c *models.AngkaLevelContent) {
-	c.Name = strings.TrimSpace(c.Name)
-	if c.ObjectIDs == nil {
-		c.ObjectIDs = []uuid.UUID{}
+// Tebalkan defaults: loose, mirror writing accepted, direction guided only,
+// from age 4.
+const (
+	AngkaTebalkanTitle          = "Rapi sekali!"
+	AngkaTebalkanWrongDirection = "Hampir! Yuk mulai dari titik 1 di atas."
+	AngkaTebalkanBody           = "Angka {n} sudah kamu tebalkan sendiri. Besok coba angka {next}, ya."
+	angkaTebalkanMinAge         = 4
+	angkaMaxStrokes             = 6
+)
+
+// defaultTebalkan is a digit's tracing settings before any guide is drawn.
+func defaultTebalkan() *models.AngkaTebalkan {
+	return &models.AngkaTebalkan{
+		Strokes: []models.LetterStroke{}, Tolerance: models.AngkaToleranceLoose,
+		MirrorOK: true, MinAge: angkaTebalkanMinAge,
+		Feedback: models.AngkaTebalkanFeedback{
+			Title: AngkaTebalkanTitle, WrongDirection: AngkaTebalkanWrongDirection, Body: AngkaTebalkanBody,
+		},
 	}
-	seen := map[uuid.UUID]bool{}
-	ids := c.ObjectIDs[:0]
-	for _, id := range c.ObjectIDs {
-		if !seen[id] {
-			seen[id] = true
-			ids = append(ids, id)
+}
+
+// tracingOn reports whether a number's published content can be traced.
+func tracingOn(value int, c models.AngkaNumberContent) bool {
+	return value >= 0 && value <= 9 && c.Tebalkan != nil && c.Tebalkan.Enabled && len(c.Tebalkan.Strokes) > 0
+}
+
+// validateTebalkan checks a number's tracing guide when it is enabled.
+func (f *fieldErrors) tebalkan(value int, t *models.AngkaTebalkan) {
+	if t == nil || !t.Enabled {
+		return
+	}
+	if value < 0 || value > 9 {
+		f.add("tebalkan.enabled", "DIGITS_ONLY")
+		return
+	}
+	switch {
+	case len(t.Strokes) == 0:
+		f.add("tebalkan.strokes", "REQUIRED")
+	case len(t.Strokes) > angkaMaxStrokes:
+		f.add("tebalkan.strokes", "TOO_MANY")
+	default:
+		for i, s := range t.Strokes {
+			if s.Order != i+1 {
+				f.add("tebalkan.strokes", "ORDER_INVALID")
+				break
+			}
+		}
+		for i, s := range t.Strokes {
+			if _, err := hurufpath.Parse(s.Path); err != nil {
+				f.add(fmt.Sprintf("tebalkan.strokes[%d].path", i), "INVALID_PATH")
+			}
 		}
 	}
-	c.ObjectIDs = ids
+	switch t.Tolerance {
+	case models.AngkaToleranceLoose, models.AngkaToleranceMedium, models.AngkaToleranceStrict:
+	default:
+		f.add("tebalkan.tolerance", "INVALID")
+	}
+	if t.MinAge < 2 || t.MinAge > 7 {
+		f.add("tebalkan.min_age", "OUT_OF_RANGE")
+	}
+	f.text("tebalkan.feedback.title", t.Feedback.Title, maxFeedbackRunes)
+	f.text("tebalkan.feedback.wrong_direction", t.Feedback.WrongDirection, maxFeedbackRunes)
+	f.text("tebalkan.feedback.body", t.Feedback.Body, maxHintRunes)
+}
+
+func uniqueIDs(in []uuid.UUID) []uuid.UUID {
+	out := []uuid.UUID{}
+	seen := map[uuid.UUID]bool{}
+	for _, id := range in {
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// normalizeLevel trims and de-duplicates, drops v1's prerequisite and maps
+// v1 names. Review min/max are filled separately (fillReview).
+func normalizeLevel(c *models.AngkaLevelContent) {
+	c.Name = strings.TrimSpace(c.Name)
+	c.ObjectIDs = uniqueIDs(c.ObjectIDs)
+	c.Distractors.ObjectIDs = uniqueIDs(c.Distractors.ObjectIDs)
+	c.PrerequisiteID = nil
+	c.Layout = angkagen.NormalizeLayout(c.Layout)
+	if c.AnswerMode == "" {
+		c.AnswerMode = models.AngkaAnswerPad
+	}
+}
+
+// fillReview sets the review range below the level's own range: 1 … min − 1.
+func fillReview(c *models.AngkaLevelContent) {
+	if c.Review.Count <= 0 || c.Range.Min <= 1 {
+		c.Review.Min, c.Review.Max = 0, 0
+		return
+	}
+	c.Review.Min, c.Review.Max = 1, c.Range.Min-1
 }
 
 func objectAssetIDs(c models.AngkaObjectContent) []uuid.UUID {
@@ -218,10 +377,16 @@ func visibleObject(o models.AngkaObject) bool {
 	return o.Status == models.AngkaStatusPublished && len(o.Content) > 0
 }
 
-func validateNumber(c models.AngkaNumberContent, assets map[uuid.UUID]AssetView, objects map[uuid.UUID]models.AngkaObject) []FieldError {
+// validateNumber checks a number for publish. 0 shows no objects, so it
+// needs none.
+func validateNumber(value int, c models.AngkaNumberContent, assets map[uuid.UUID]AssetView, objects map[uuid.UUID]models.AngkaObject) []FieldError {
 	var f fieldErrors
 	f.text("name", c.Name, angkaNumberNameRunes)
 	f.media("audio_asset_id", "audio_url", c.AudioAssetID, c.AudioURL, models.AssetKindAudio, assets, mediaLimits{})
+	f.tebalkan(value, c.Tebalkan)
+	if value == 0 && c.ObjectID == nil {
+		return f
+	}
 	if c.ObjectID == nil {
 		f.add("object_id", "REQUIRED")
 	} else if o, ok := objects[*c.ObjectID]; !ok || !visibleObject(o) {
@@ -233,16 +398,36 @@ func validateNumber(c models.AngkaNumberContent, assets map[uuid.UUID]AssetView,
 // levelChecks is what level validation needs from the database.
 type levelChecks struct {
 	objects map[uuid.UUID]models.AngkaObject
-	// prerequisites maps each published level to its published prerequisite.
-	prerequisites map[uuid.UUID]*uuid.UUID
 	// countAudio holds the values 1–20 that have published audio.
 	countAudio map[int]bool
 }
+
+// Layout limits: the largest count each layout can show legibly.
+var layoutMax = map[string]int{
+	angkagen.LayoutDice:     6,
+	angkagen.LayoutRow:      10,
+	angkagen.LayoutCircle:   10,
+	angkagen.LayoutScatter:  15,
+	angkagen.LayoutTwoRows:  20,
+	angkagen.LayoutTenFrame: 20,
+	angkagen.LayoutMixed:    20,
+}
+
+// Distractor limits per question, and the most pictures a mixed question
+// may show in total.
+const (
+	angkaMaxDistractors  = 5
+	angkaMaxMixedPicture = 25
+	angkaMaxWrongLimit   = 5
+)
 
 // validateLevelShape checks the rules that need no database: what preview
 // requires to generate questions.
 func validateLevelShape(c models.AngkaLevelContent) []FieldError {
 	var f fieldErrors
+	if c.Age < angkaMinAge || c.Age > angkaMaxAge {
+		f.add("age", "OUT_OF_RANGE")
+	}
 	if c.Range.Min < 1 || c.Range.Min > angkaMaxNumber {
 		f.add("range.min", "OUT_OF_RANGE")
 	}
@@ -254,22 +439,77 @@ func validateLevelShape(c models.AngkaLevelContent) []FieldError {
 	if c.QuestionCount < angkaMinQuestions || c.QuestionCount > angkaMaxQuestions {
 		f.add("question_count", "OUT_OF_RANGE")
 	}
-	if c.Layout != angkagen.LayoutScatter && c.Layout != angkagen.LayoutRows {
+	switch c.AnswerMode {
+	case models.AngkaAnswerPick3:
+		if c.Range.Max >= angkaMaxNumber {
+			f.add("range.max", "PICK3_MAX")
+		}
+	case models.AngkaAnswerPad:
+	default:
+		f.add("answer_mode", "INVALID")
+	}
+	limit, ok := layoutMax[c.Layout]
+	if !ok {
 		f.add("layout", "INVALID")
+	} else if c.Range.Max > limit {
+		f.add("layout", "LAYOUT_RANGE")
+	}
+	d := c.Distractors
+	switch {
+	case c.Layout == angkagen.LayoutMixed && !d.Enabled:
+		f.add("distractors.enabled", "REQUIRED")
+	case c.Layout != angkagen.LayoutMixed && d.Enabled:
+		f.add("distractors.enabled", "LAYOUT_ONLY_MIXED")
+	case d.Enabled:
+		if d.Min < 1 || d.Min > angkaMaxDistractors {
+			f.add("distractors.min", "OUT_OF_RANGE")
+		}
+		if d.Max < 1 || d.Max > angkaMaxDistractors {
+			f.add("distractors.max", "OUT_OF_RANGE")
+		} else if d.Max < d.Min {
+			f.add("distractors.max", "LESS_THAN_MIN")
+		} else if c.Range.Max+d.Max > angkaMaxMixedPicture {
+			f.add("distractors.max", "TOO_MANY_PICTURES")
+		}
+	}
+	if c.Review.Count < 0 || c.Review.Count > angkagen.MaxReview(c.QuestionCount) {
+		f.add("review.count", "OUT_OF_RANGE")
+	} else if c.Review.Count > 0 && c.Review.Min < 1 {
+		f.add("review.count", "NO_EARLIER_RANGE")
+	}
+	if c.MaxWrongTries < 1 || c.MaxWrongTries > angkaMaxWrongLimit {
+		f.add("max_wrong_tries", "OUT_OF_RANGE")
 	}
 	return f
 }
 
-func validateLevel(id uuid.UUID, c models.AngkaLevelContent, chk levelChecks) []FieldError {
+func validateLevel(c models.AngkaLevelContent, chk levelChecks) []FieldError {
 	f := fieldErrors(validateLevelShape(c))
 	f.text("name", c.Name, angkaLevelNameRunes)
 	if len(c.ObjectIDs) == 0 {
 		f.add("object_ids", "REQUIRED")
 	}
+	counted := map[uuid.UUID]bool{}
 	for _, oid := range c.ObjectIDs {
+		counted[oid] = true
 		if o, ok := chk.objects[oid]; !ok || !visibleObject(o) {
 			f.add("object_ids", "NOT_PUBLISHED")
 			break
+		}
+	}
+	if c.Distractors.Enabled && c.Layout == angkagen.LayoutMixed {
+		if len(c.Distractors.ObjectIDs) == 0 {
+			f.add("distractors.object_ids", "REQUIRED")
+		}
+		for _, oid := range c.Distractors.ObjectIDs {
+			if counted[oid] {
+				f.add("distractors.object_ids", "SAME_AS_OBJECT")
+				break
+			}
+			if o, ok := chk.objects[oid]; !ok || !visibleObject(o) {
+				f.add("distractors.object_ids", "NOT_PUBLISHED")
+				break
+			}
 		}
 	}
 	switch {
@@ -285,16 +525,13 @@ func validateLevel(id uuid.UUID, c models.AngkaLevelContent, chk levelChecks) []
 	f.text("feedback.success", c.Feedback.Success, maxFeedbackRunes)
 	f.text("feedback.retry", c.Feedback.Retry, maxFeedbackRunes)
 	f.text("feedback.hint", c.Feedback.Hint, maxHintRunes)
-	if p := c.PrerequisiteID; p != nil {
-		if _, ok := chk.prerequisites[*p]; !ok || *p == id {
-			f.add("prerequisite_id", "NOT_PUBLISHED")
-		} else if prerequisiteCycle(id, *p, chk.prerequisites) {
-			f.add("prerequisite_id", "CYCLE")
-		}
+	top := c.Range.Max
+	if c.Review.Count > 0 && c.Review.Max > top {
+		top = c.Review.Max
 	}
-	if c.Range.Max >= 1 && c.Range.Max <= angkaMaxNumber {
+	if top >= 1 && top <= angkaMaxNumber {
 		missing := false
-		for v := 1; v <= c.Range.Max; v++ {
+		for v := 1; v <= top; v++ {
 			if !chk.countAudio[v] {
 				// One error per number, so the backoffice can say which ones.
 				f.add("numbers."+strconv.Itoa(v), "NUMBER_AUDIO_MISSING")
@@ -306,19 +543,6 @@ func validateLevel(id uuid.UUID, c models.AngkaLevelContent, chk levelChecks) []
 		}
 	}
 	return f
-}
-
-// prerequisiteCycle follows published prerequisites from start and reports
-// whether the chain comes back to id.
-func prerequisiteCycle(id, start uuid.UUID, prereq map[uuid.UUID]*uuid.UUID) bool {
-	cur := &start
-	for steps := 0; cur != nil && steps <= len(prereq); steps++ {
-		if *cur == id {
-			return true
-		}
-		cur = prereq[*cur]
-	}
-	return false
 }
 
 // AngkaObjectView is an object as the app renders it.
@@ -406,16 +630,51 @@ func countAudio(tx *gorm.DB, as *AssetService, max int) (map[string]string, erro
 	return out, nil
 }
 
-// generate runs the shared question generator for a level and session.
-func generate(c models.AngkaLevelContent, objectIDs []uuid.UUID, seed uint32) []angkagen.Question {
-	ids := make([]string, len(objectIDs))
-	for i, id := range objectIDs {
-		ids[i] = id.String()
+func idStrings(in []uuid.UUID) []string {
+	out := make([]string, len(in))
+	for i, id := range in {
+		out[i] = id.String()
 	}
-	return angkagen.Generate(angkagen.Params{
+	return out
+}
+
+// genInput is a session's (or preview's) snapshot the generator runs on.
+type genInput struct {
+	objectIDs     []uuid.UUID
+	distractorIDs []uuid.UUID
+	weak          []int
+	seed          uint32
+}
+
+// generate runs the shared question generator for a level and snapshot.
+func generate(c models.AngkaLevelContent, in genInput) []angkagen.Question {
+	p := angkagen.Params{
 		Min: c.Range.Min, Max: c.Range.Max, Count: c.QuestionCount,
-		ObjectIDs: ids, Layout: c.Layout, Seed: seed,
-	})
+		ObjectIDs: idStrings(in.objectIDs), Layout: c.Layout, Seed: in.seed,
+		ReviewCount: c.Review.Count, ReviewMin: c.Review.Min, ReviewMax: c.Review.Max,
+		EasyFirst: c.EasyFirst,
+	}
+	if c.Layout == angkagen.LayoutMixed && c.Distractors.Enabled {
+		p.DistractorIDs = idStrings(in.distractorIDs)
+		p.DistractorMin, p.DistractorMax = c.Distractors.Min, c.Distractors.Max
+	}
+	if c.WeakWeighting {
+		p.Weak = in.weak
+	}
+	return angkagen.Generate(p)
+}
+
+// questionFinished reports whether a question is done: answered right, or
+// out of tries (maxWrong > 0) and the answer shown.
+func questionFinished(count int, tries []int, maxWrong int) bool {
+	wrong := 0
+	for _, t := range tries {
+		if t == count {
+			return true
+		}
+		wrong++
+	}
+	return maxWrong > 0 && wrong >= maxWrong
 }
 
 // starsFor turns first-try correct answers into 1–3 stars.

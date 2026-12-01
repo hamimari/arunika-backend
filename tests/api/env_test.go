@@ -54,6 +54,7 @@ func TestMain(m *testing.M) {
 		"ANDROID_PUBLISHER_BASE_URL":       play.Server.URL,
 		"ANDROID_PACKAGE_NAME":             "com.arunika",
 		"MEDIA_LOCAL_DIR":                  mediaDir,
+		"MEDIA_UPLOADS_ENABLED":            "true",
 	} {
 		if err := os.Setenv(k, v); err != nil {
 			fmt.Fprintf(os.Stderr, "could not set %s: %v\n", k, err)

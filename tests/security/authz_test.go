@@ -244,7 +244,8 @@ func TestHorizontal_HurufProgressOfAnotherUsersChild_CannotBeReadOrWritten(t *te
 	assert.False(t, row.DengarDone, "the foreign write changed nothing")
 }
 
-// publishFreeAngkaLevel publishes a free one-object level straight in the DB.
+// publishFreeAngkaLevel publishes a one-object level straight in the DB. As
+// the only level it is the first of every child's starting stage, so free.
 func publishFreeAngkaLevel(t *testing.T, env *Env) string {
 	t.Helper()
 	admin := models.AdminUser{Email: "angka-" + uuid.NewString() + "@example.test", PasswordHash: "x"}
@@ -252,10 +253,11 @@ func publishFreeAngkaLevel(t *testing.T, env *Env) string {
 	obj := models.AngkaObject{Status: "published", Draft: models.JSONB(`{"name":"apel"}`), Content: models.JSONB(`{"name":"apel"}`)}
 	require.NoError(t, env.DB.Create(&obj).Error)
 	content := models.ToJSONB(models.AngkaLevelContent{
-		Name: "Hitung 1 sampai 5", Range: models.AngkaRange{Min: 1, Max: 5}, QuestionCount: 5,
-		ObjectIDs: []uuid.UUID{obj.ID}, Layout: "rows", Stars: models.AngkaStars{Three: 5, Two: 3},
+		Name: "Hitung 1 sampai 5", Age: 3, Range: models.AngkaRange{Min: 1, Max: 5}, QuestionCount: 5,
+		AnswerMode: models.AngkaAnswerPad, ObjectIDs: []uuid.UUID{obj.ID}, Layout: "row",
+		MaxWrongTries: 2, Stars: models.AngkaStars{Three: 5, Two: 3},
 	})
-	level := models.AngkaLevel{SortOrder: 1, IsFree: true, Draft: content}
+	level := models.AngkaLevel{SortOrder: 1, Draft: content, IsFree: true}
 	require.NoError(t, env.DB.Create(&level).Error)
 	v := models.AngkaLevelVersion{LevelID: level.ID, Version: 1, Content: content, PublishedBy: admin.ID}
 	require.NoError(t, env.DB.Create(&v).Error)

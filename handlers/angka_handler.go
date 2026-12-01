@@ -37,6 +37,8 @@ func angkaFail(c *gin.Context, err error) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "child not found", "code": "CHILD_NOT_FOUND"})
 	case errors.Is(err, services.ErrInvalidTry):
 		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error(), "code": "INVALID_TRY"})
+	case errors.Is(err, services.ErrNotTraceable):
+		c.JSON(http.StatusNotFound, gin.H{"error": err.Error(), "code": "NOT_TRACEABLE"})
 	case errors.Is(err, services.ErrSessionIncomplete):
 		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error(), "code": "SESSION_INCOMPLETE"})
 	default:
@@ -45,15 +47,25 @@ func angkaFail(c *gin.Context, err error) {
 	}
 }
 
-// Manifest handles GET /learn/angka/manifest, answering 304 to a matching
-// If-None-Match.
+// Manifest handles GET /learn/angka/manifest[?child_id=], answering 304 to
+// a matching If-None-Match. With a child it reflects that child's starting
+// age.
 func (h *AngkaHandler) Manifest(c *gin.Context) {
 	userID, err := requireUserID(c)
 	if err != nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
 	}
-	m, etag, err := h.service.Manifest(userID)
+	var childID *uuid.UUID
+	if raw := c.Query("child_id"); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			angkaFail(c, services.ErrChildNotFound)
+			return
+		}
+		childID = &id
+	}
+	m, etag, err := h.service.Manifest(userID, childID)
 	if err != nil {
 		angkaFail(c, err)
 		return
@@ -193,4 +205,37 @@ func (h *AngkaHandler) CompleteSession(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"data": v})
+}
+
+// Report handles GET /children/:childId/angka/report.
+func (h *AngkaHandler) Report(c *gin.Context) {
+	userID, childID, ok := childParam(c)
+	if !ok {
+		return
+	}
+	v, err := h.service.Report(userID, childID)
+	if err != nil {
+		angkaFail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": v})
+}
+
+// CompleteTracing handles POST /children/:childId/angka/tracing/:digit/complete.
+func (h *AngkaHandler) CompleteTracing(c *gin.Context) {
+	userID, childID, ok := childParam(c)
+	if !ok {
+		return
+	}
+	digit, err := strconv.Atoi(c.Param("digit"))
+	if err != nil {
+		angkaFail(c, services.ErrNotTraceable)
+		return
+	}
+	done, err := h.service.CompleteTracing(userID, childID, digit)
+	if err != nil {
+		angkaFail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": gin.H{"tracing_done": done}})
 }

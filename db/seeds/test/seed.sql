@@ -202,21 +202,24 @@ UPDATE angka_numbers SET
 WHERE value <= 10 AND content IS NULL;
 UPDATE angka_numbers SET content = draft WHERE value <= 10 AND content IS NULL;
 
-INSERT INTO angka_levels (id, sort_order, is_free, draft)
-SELECT v.id::uuid, v.ord, v.free, jsonb_build_object(
-    'name', v.name, 'prerequisite_id', v.prereq,
-    'range', jsonb_build_object('min', 1, 'max', v.max), 'question_count', 10,
-    'object_ids', v.objects::jsonb, 'layout', 'scatter',
-    'stars', jsonb_build_object('three', 9, 'two', 7),
-    'feedback', jsonb_build_object('success', 'Hebat! Benar!', 'retry', 'Hampir benar!',
-        'hint', 'Sentuh {benda} satu per satu sambil menyebut 1, 2, 3…'))
+-- V71 seeds the 16-level ladder as drafts. The first two (age 3) get the
+-- fixed ids the app's e2e flow taps, objects, and are published; Level 1 is
+-- marked free.
+UPDATE angka_levels SET id = 'e2e0a200-0000-0000-0000-000000000001'
+WHERE sort_order = 1 AND id <> 'e2e0a200-0000-0000-0000-000000000001'
+  AND published_version_id IS NULL;
+UPDATE angka_levels SET id = 'e2e0a200-0000-0000-0000-000000000002'
+WHERE sort_order = 2 AND id <> 'e2e0a200-0000-0000-0000-000000000002'
+  AND published_version_id IS NULL;
+UPDATE angka_levels
+SET draft = draft || jsonb_build_object('object_ids', v.objects::jsonb)
 FROM (VALUES
-  ('e2e0a200-0000-0000-0000-000000000001', 1, TRUE,  'Hitung 1 sampai 5',  NULL, 5,
+  ('e2e0a200-0000-0000-0000-000000000001',
    '["e2e0a100-0000-0000-0000-000000000001","e2e0a100-0000-0000-0000-000000000002"]'),
-  ('e2e0a200-0000-0000-0000-000000000002', 2, FALSE, 'Hitung 1 sampai 10', 'e2e0a200-0000-0000-0000-000000000001', 10,
+  ('e2e0a200-0000-0000-0000-000000000002',
    '["e2e0a100-0000-0000-0000-000000000001","e2e0a100-0000-0000-0000-000000000002","e2e0a100-0000-0000-0000-000000000003"]')
-) AS v(id, ord, free, name, prereq, max, objects)
-ON CONFLICT (id) DO NOTHING;
+) AS v(id, objects)
+WHERE angka_levels.id = v.id::uuid AND angka_levels.published_version_id IS NULL;
 
 INSERT INTO angka_level_versions (id, level_id, version, content, published_by)
 SELECT ('e2e0a3' || substr(l.id::text, 7))::uuid, l.id, 1, l.draft, a.id
@@ -227,6 +230,8 @@ ON CONFLICT (id) DO NOTHING;
 UPDATE angka_levels SET published_version_id = ('e2e0a3' || substr(id::text, 7))::uuid, status = 'published'
 WHERE id IN ('e2e0a200-0000-0000-0000-000000000001', 'e2e0a200-0000-0000-0000-000000000002')
   AND published_version_id IS NULL;
+
+UPDATE angka_levels SET is_free = TRUE WHERE id = 'e2e0a200-0000-0000-0000-000000000001';
 
 -- The app's Angka flows need the module on.
 UPDATE app_feature_flags SET is_enabled = true WHERE key = 'belajar_angka';

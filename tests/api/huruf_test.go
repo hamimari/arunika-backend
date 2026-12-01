@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -279,6 +280,15 @@ func TestHuruf_AssetUpload(t *testing.T) {
 	again := env.upload(editor, "image", "copy.webp", assetFixture(t, "square.webp"))
 	require.Equal(t, http.StatusOK, again.Code)
 	assert.Equal(t, d["id"], again.Data()["id"], "same bytes, same asset")
+
+	// A file that went missing (a cleaned media folder) comes back when the
+	// same bytes are uploaded again.
+	file := filepath.Join(os.Getenv("MEDIA_LOCAL_DIR"), "huruf", filepath.Base(d["url"].(string)))
+	require.NoError(t, os.Remove(file))
+	restored := env.upload(editor, "image", "apel.webp", assetFixture(t, "square.webp"))
+	require.Equal(t, http.StatusOK, restored.Code)
+	assert.Equal(t, d["id"], restored.Data()["id"])
+	assert.FileExists(t, file, "re-uploading restores the file")
 
 	cases := map[string]struct {
 		kind, name string

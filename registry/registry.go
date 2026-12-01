@@ -1,6 +1,8 @@
 package registry
 
 import (
+	"os"
+
 	"arunika_backend/services"
 	"arunika_backend/storage"
 	"github.com/redis/go-redis/v9"
@@ -46,6 +48,10 @@ type ServiceRegistry struct {
 	// MediaLocalDir is set when media are stored on local disk (dev, e2e)
 	// and served by the API under /media.
 	MediaLocalDir string
+	// MediaUploadsEnabled turns on POST /admin/assets
+	// (MEDIA_UPLOADS_ENABLED=true). Off by default: media are https URLs
+	// entered in the backoffice and stored in the content JSON.
+	MediaUploadsEnabled bool
 }
 
 func NewServiceRegistry(db *gorm.DB, redis *redis.Client) *ServiceRegistry {
@@ -100,5 +106,6 @@ func NewServiceRegistry(db *gorm.DB, redis *redis.Client) *ServiceRegistry {
 		AngkaService:           services.NewAngkaService(db, assetSvc, entitlementSvc),
 		AngkaAdminService:      services.NewAngkaAdminService(db, assetSvc, auditSvc),
 		MediaLocalDir:          mediaDir,
+		MediaUploadsEnabled:    os.Getenv("MEDIA_UPLOADS_ENABLED") == "true",
 	}
 }

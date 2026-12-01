@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"arunika_backend/angkagen"
 	"arunika_backend/models"
 
 	"github.com/google/uuid"
@@ -20,6 +19,7 @@ const (
 	AuditEntityAngkaNumber = "angka_number"
 	AuditEntityAngkaLevel  = "angka_level"
 	AuditDelete            = "delete"
+	AuditUpdate            = "update"
 )
 
 // AngkaAdminService is the backoffice side of Belajar Angka: the object
@@ -250,12 +250,22 @@ func (s *AngkaAdminService) SaveObjectDraft(adminID, id uuid.UUID, draft models.
 }
 
 // saveDraft writes a new draft on model and bumps draft_rev.
+// scoped is tx.Model(model), filtered by value for numbers: number 0 has
+// gorm's zero primary key, which Model alone would leave unfiltered (and
+// gorm then refuses the update).
+func scoped(tx *gorm.DB, model interface{}) *gorm.DB {
+	if n, ok := model.(*models.AngkaNumber); ok {
+		return tx.Model(&models.AngkaNumber{}).Where("value = ?", n.Value)
+	}
+	return tx.Model(model)
+}
+
 func saveDraft(tx *gorm.DB, model interface{}, adminID uuid.UUID, draft interface{}) error {
 	raw, err := json.Marshal(draft)
 	if err != nil {
 		return err
 	}
-	return tx.Model(model).Updates(map[string]interface{}{
+	return scoped(tx, model).Updates(map[string]interface{}{
 		"draft":      string(raw),
 		"draft_rev":  gorm.Expr("draft_rev + 1"),
 		"updated_by": adminID,
@@ -268,7 +278,7 @@ func publishCopy(tx *gorm.DB, model interface{}, status string, draft []byte, ad
 	if status != models.AngkaStatusHidden {
 		status = models.AngkaStatusPublished
 	}
-	return tx.Model(model).Updates(map[string]interface{}{
+	return scoped(tx, model).Updates(map[string]interface{}{
 		"content":    string(draft),
 		"status":     status,
 		"updated_by": adminID,
@@ -327,7 +337,7 @@ func (s *AngkaAdminService) setStatus(tx *gorm.DB, model interface{}, entity, en
 			status = models.AngkaStatusPublished
 		}
 	}
-	if err := tx.Model(model).Updates(map[string]interface{}{
+	if err := scoped(tx, model).Updates(map[string]interface{}{
 		"status": status, "updated_by": adminID, "updated_at": time.Now(),
 	}).Error; err != nil {
 		return err
@@ -408,6 +418,9 @@ type AdminNumberRow struct {
 	ObjectName     string     `json:"object_name"`
 	ObjectImageURL string     `json:"object_image_url"`
 	IsFree         bool       `json:"is_free"`
+	// Tracing (digits 0–9): whether the draft enables it, and its strokes.
+	TracingEnabled bool `json:"tracing_enabled"`
+	StrokeCount    int  `json:"stroke_count"`
 	adminStatus
 }
 
@@ -460,6 +473,11 @@ func (s *AngkaAdminService) numberRows(tx *gorm.DB, where string, args ...interf
 	out := make([]AdminNumberDraft, len(nums))
 	for i, n := range nums {
 		d := drafts[i]
+		// Digits start from the default tracing settings, so the editor has
+		// something to show; the stored draft is unchanged until saved.
+		if n.Value <= 9 && d.Tebalkan == nil {
+			d.Tebalkan = defaultTebalkan()
+		}
 		row := AdminNumberRow{
 			Value: n.Value, Name: d.Name, ObjectID: d.ObjectID, IsFree: n.IsFree,
 			AudioURL: mediaURL(assets, d.AudioAssetID, d.AudioURL),
@@ -469,6 +487,9 @@ func (s *AngkaAdminService) numberRows(tx *gorm.DB, where string, args ...interf
 				UpdatedBy:             emailOf(emails, n.UpdatedBy),
 				UpdatedAt:             n.UpdatedAt,
 			},
+		}
+		if t := d.Tebalkan; t != nil {
+			row.TracingEnabled, row.StrokeCount = t.Enabled, len(t.Strokes)
 		}
 		if d.ObjectID != nil {
 			o := objByID[*d.ObjectID]
@@ -485,7 +506,7 @@ func (s *AngkaAdminService) numberRows(tx *gorm.DB, where string, args ...interf
 	return out, nil
 }
 
-// ListNumbers returns numbers 1–20 with their drafts (the tab edits inline).
+// ListNumbers returns numbers 0–20 with their drafts (the tab edits inline).
 func (s *AngkaAdminService) ListNumbers() ([]AdminNumberDraft, error) {
 	return s.numberRows(s.db, "")
 }
@@ -559,7 +580,7 @@ func (s *AngkaAdminService) PublishNumber(adminID uuid.UUID, value int) error {
 				return err
 			}
 		}
-		if errs := validateNumber(c, assets, objects); len(errs) > 0 {
+		if errs := validateNumber(value, c, assets, objects); len(errs) > 0 {
 			return &ValidationFailedError{Fields: errs}
 		}
 		if err := publishCopy(tx, n, n.Status, n.Draft, adminID); err != nil {
@@ -588,7 +609,7 @@ func (s *AngkaAdminService) SetNumberFree(adminID uuid.UUID, value int, free boo
 		if err != nil {
 			return err
 		}
-		if err := tx.Model(n).Updates(map[string]interface{}{
+		if err := scoped(tx, n).Updates(map[string]interface{}{
 			"is_free": free, "updated_by": adminID, "updated_at": time.Now(),
 		}).Error; err != nil {
 			return err
@@ -600,493 +621,4 @@ func (s *AngkaAdminService) SetNumberFree(adminID uuid.UUID, value int, free boo
 		return s.audit.Record(tx, adminID, action, AuditEntityAngkaNumber, fmt.Sprint(value),
 			map[string]bool{"is_free": n.IsFree}, map[string]bool{"is_free": free})
 	})
-}
-
-// ─── Levels ─────────────────────────────────────────────────────────────────
-
-// AdminLevelRow is one row of the levels table (from the draft).
-type AdminLevelRow struct {
-	ID                    uuid.UUID         `json:"id"`
-	Name                  string            `json:"name"`
-	SortOrder             int               `json:"sort_order"`
-	IsFree                bool              `json:"is_free"`
-	Version               *int              `json:"version"`
-	Range                 models.AngkaRange `json:"range"`
-	QuestionCount         int               `json:"question_count"`
-	ObjectNames           []string          `json:"object_names"`
-	Stars                 models.AngkaStars `json:"stars"`
-	PrerequisiteID        *uuid.UUID        `json:"prerequisite_id"`
-	PrerequisiteSortOrder *int              `json:"prerequisite_sort_order"`
-	PrerequisiteName      string            `json:"prerequisite_name"`
-	adminStatus
-}
-
-// AdminLevelDraft is a level's editable state.
-type AdminLevelDraft struct {
-	AdminLevelRow
-	Draft    models.AngkaLevelContent `json:"draft"`
-	DraftRev int                      `json:"draft_rev"`
-}
-
-type levelRow struct {
-	models.AngkaLevel
-	Version *int
-	Content models.JSONB
-}
-
-func (s *AngkaAdminService) levelRows(tx *gorm.DB) ([]AdminLevelDraft, error) {
-	var rows []levelRow
-	if err := tx.Table("angka_levels AS l").
-		Select("l.*, v.version, v.content").
-		Joins("LEFT JOIN angka_level_versions v ON v.id = l.published_version_id").
-		Order("l.sort_order ASC, l.id ASC").Scan(&rows).Error; err != nil {
-		return nil, err
-	}
-	var objs []models.AngkaObject
-	if err := tx.Find(&objs).Error; err != nil {
-		return nil, err
-	}
-	names := map[uuid.UUID]string{}
-	for _, o := range objs {
-		names[o.ID] = parseObject(o.Draft).Name
-	}
-	drafts := make([]models.AngkaLevelContent, len(rows))
-	byID := map[uuid.UUID]int{}
-	var by []*uuid.UUID
-	for i, r := range rows {
-		drafts[i] = parseLevel(r.Draft)
-		byID[r.ID] = i
-		by = append(by, r.UpdatedBy)
-	}
-	emails, err := s.adminEmails(by...)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]AdminLevelDraft, len(rows))
-	for i, r := range rows {
-		d := drafts[i]
-		on := make([]string, 0, len(d.ObjectIDs))
-		for _, id := range d.ObjectIDs {
-			if n, ok := names[id]; ok {
-				on = append(on, n)
-			}
-		}
-		row := AdminLevelRow{
-			ID: r.ID, Name: d.Name, SortOrder: r.SortOrder, IsFree: r.IsFree, Version: r.Version,
-			Range: d.Range, QuestionCount: d.QuestionCount, ObjectNames: on, Stars: d.Stars,
-			PrerequisiteID: d.PrerequisiteID,
-			adminStatus: adminStatus{
-				Status:                r.Status,
-				HasUnpublishedChanges: r.Version == nil || !sameJSON[models.AngkaLevelContent](r.Draft, r.Content),
-				UpdatedBy:             emailOf(emails, r.UpdatedBy),
-				UpdatedAt:             r.UpdatedAt,
-			},
-		}
-		if p := d.PrerequisiteID; p != nil {
-			if j, ok := byID[*p]; ok {
-				order := rows[j].SortOrder
-				row.PrerequisiteSortOrder = &order
-				row.PrerequisiteName = drafts[j].Name
-			}
-		}
-		out[i] = AdminLevelDraft{AdminLevelRow: row, Draft: d, DraftRev: r.DraftRev}
-	}
-	return out, nil
-}
-
-// ListLevels returns every level for the backoffice table.
-func (s *AngkaAdminService) ListLevels() ([]AdminLevelRow, error) {
-	rows, err := s.levelRows(s.db)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]AdminLevelRow, len(rows))
-	for i, r := range rows {
-		out[i] = r.AdminLevelRow
-	}
-	return out, nil
-}
-
-// GetLevelDraft returns a level's draft.
-func (s *AngkaAdminService) GetLevelDraft(id uuid.UUID) (*AdminLevelDraft, error) {
-	return s.levelDraft(s.db, id)
-}
-
-func (s *AngkaAdminService) levelDraft(tx *gorm.DB, id uuid.UUID) (*AdminLevelDraft, error) {
-	rows, err := s.levelRows(tx)
-	if err != nil {
-		return nil, err
-	}
-	for i := range rows {
-		if rows[i].ID == id {
-			return &rows[i], nil
-		}
-	}
-	return nil, ErrAngkaLevelNotFound
-}
-
-// CreateLevel adds a draft level at the end, requiring the current last
-// level.
-func (s *AngkaAdminService) CreateLevel(adminID uuid.UUID) (*AdminLevelDraft, error) {
-	var out *AdminLevelDraft
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var last models.AngkaLevel
-		order := 1
-		var prereq *uuid.UUID
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Order("sort_order DESC").First(&last).Error
-		switch {
-		case err == nil:
-			order = last.SortOrder + 1
-			id := last.ID
-			prereq = &id
-		case !errors.Is(err, gorm.ErrRecordNotFound):
-			return err
-		}
-		c := defaultLevelContent(fmt.Sprintf("Level %d", order), prereq)
-		l := models.AngkaLevel{SortOrder: order, Draft: models.ToJSONB(c), UpdatedBy: &adminID}
-		if err := tx.Create(&l).Error; err != nil {
-			return err
-		}
-		if err := s.audit.Record(tx, adminID, AuditDraftSave, AuditEntityAngkaLevel, l.ID.String(), nil, c); err != nil {
-			return err
-		}
-		out, err = s.levelDraft(tx, l.ID)
-		return err
-	})
-	return out, err
-}
-
-func lockLevel(tx *gorm.DB, id uuid.UUID) (*models.AngkaLevel, error) {
-	var l models.AngkaLevel
-	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).First(&l).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, ErrAngkaLevelNotFound
-	}
-	return &l, err
-}
-
-// SaveLevelDraft stores a level's draft when rev matches.
-func (s *AngkaAdminService) SaveLevelDraft(adminID, id uuid.UUID, draft models.AngkaLevelContent, rev int) (*AdminLevelDraft, error) {
-	var out *AdminLevelDraft
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		l, err := lockLevel(tx, id)
-		if err != nil {
-			return err
-		}
-		if l.DraftRev != rev {
-			return ErrDraftConflict
-		}
-		normalizeLevel(&draft)
-		if err := saveDraft(tx, l, adminID, draft); err != nil {
-			return err
-		}
-		if err := s.audit.Record(tx, adminID, AuditDraftSave, AuditEntityAngkaLevel, id.String(), parseLevel(l.Draft), draft); err != nil {
-			return err
-		}
-		out, err = s.levelDraft(tx, id)
-		return err
-	})
-	return out, err
-}
-
-// levelChecks loads what level validation needs.
-func (s *AngkaAdminService) levelChecks(tx *gorm.DB) (levelChecks, error) {
-	chk := levelChecks{
-		objects:       map[uuid.UUID]models.AngkaObject{},
-		prerequisites: map[uuid.UUID]*uuid.UUID{},
-		countAudio:    map[int]bool{},
-	}
-	var objs []models.AngkaObject
-	if err := tx.Find(&objs).Error; err != nil {
-		return chk, err
-	}
-	for _, o := range objs {
-		chk.objects[o.ID] = o
-	}
-	var published []struct {
-		ID      uuid.UUID
-		Content models.JSONB
-	}
-	if err := tx.Table("angka_levels AS l").Select("l.id, v.content").
-		Joins("JOIN angka_level_versions v ON v.id = l.published_version_id").
-		Scan(&published).Error; err != nil {
-		return chk, err
-	}
-	for _, p := range published {
-		chk.prerequisites[p.ID] = parseLevel(p.Content).PrerequisiteID
-	}
-	audio, err := countAudio(tx, s.assets, angkaMaxNumber)
-	if err != nil {
-		return chk, err
-	}
-	for v := 1; v <= angkaMaxNumber; v++ {
-		chk.countAudio[v] = audio[fmt.Sprint(v)] != ""
-	}
-	return chk, nil
-}
-
-// PublishLevel validates the draft and publishes it as the next version.
-func (s *AngkaAdminService) PublishLevel(adminID, id uuid.UUID) (*models.AngkaLevelVersion, error) {
-	var out *models.AngkaLevelVersion
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		l, err := lockLevel(tx, id)
-		if err != nil {
-			return err
-		}
-		c := parseLevel(l.Draft)
-		chk, err := s.levelChecks(tx)
-		if err != nil {
-			return err
-		}
-		if errs := validateLevel(id, c, chk); len(errs) > 0 {
-			return &ValidationFailedError{Fields: errs}
-		}
-		v, err := s.newLevelVersion(tx, adminID, l, l.Draft)
-		if err != nil {
-			return err
-		}
-		out = v
-		return s.audit.Record(tx, adminID, AuditPublish, AuditEntityAngkaLevel, id.String(), nil,
-			map[string]interface{}{"version": v.Version})
-	})
-	return out, err
-}
-
-func (s *AngkaAdminService) newLevelVersion(tx *gorm.DB, adminID uuid.UUID, l *models.AngkaLevel, content models.JSONB) (*models.AngkaLevelVersion, error) {
-	var next int
-	if err := tx.Model(&models.AngkaLevelVersion{}).Where("level_id = ?", l.ID).
-		Select("COALESCE(MAX(version), 0) + 1").Scan(&next).Error; err != nil {
-		return nil, err
-	}
-	v := models.AngkaLevelVersion{LevelID: l.ID, Version: next, Content: content, PublishedBy: adminID}
-	if err := tx.Create(&v).Error; err != nil {
-		return nil, err
-	}
-	status := models.AngkaStatusPublished
-	if l.Status == models.AngkaStatusHidden {
-		status = models.AngkaStatusHidden
-	}
-	err := tx.Model(l).Updates(map[string]interface{}{
-		"published_version_id": v.ID,
-		"status":               status,
-		"updated_by":           adminID,
-		"updated_at":           time.Now(),
-	}).Error
-	return &v, err
-}
-
-// LevelVersions lists a level's versions, newest first.
-func (s *AngkaAdminService) LevelVersions(id uuid.UUID) ([]VersionView, error) {
-	var l models.AngkaLevel
-	if err := s.db.Where("id = ?", id).First(&l).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrAngkaLevelNotFound
-		}
-		return nil, err
-	}
-	out := []VersionView{}
-	err := s.db.Table("angka_level_versions AS v").
-		Select("v.id, v.version, a.email AS published_by, v.published_at").
-		Joins("JOIN admin_users a ON a.id = v.published_by").
-		Where("v.level_id = ?", id).Order("v.version DESC").Scan(&out).Error
-	for i := range out {
-		out[i].IsCurrent = l.PublishedVersionID != nil && out[i].ID == *l.PublishedVersionID
-	}
-	return out, err
-}
-
-// RollbackLevel republishes an old version's content as a new version and
-// makes it the draft too.
-func (s *AngkaAdminService) RollbackLevel(adminID, id uuid.UUID, version int) (*models.AngkaLevelVersion, error) {
-	var out *models.AngkaLevelVersion
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		l, err := lockLevel(tx, id)
-		if err != nil {
-			return err
-		}
-		var old models.AngkaLevelVersion
-		if err := tx.Where("level_id = ? AND version = ?", id, version).First(&old).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrVersionNotFound
-			}
-			return err
-		}
-		v, err := s.newLevelVersion(tx, adminID, l, old.Content)
-		if err != nil {
-			return err
-		}
-		if err := tx.Model(l).Updates(map[string]interface{}{
-			"draft":     string(old.Content),
-			"draft_rev": gorm.Expr("draft_rev + 1"),
-		}).Error; err != nil {
-			return err
-		}
-		out = v
-		return s.audit.Record(tx, adminID, AuditRollback, AuditEntityAngkaLevel, id.String(),
-			map[string]interface{}{"from_version": version}, map[string]interface{}{"version": v.Version})
-	})
-	return out, err
-}
-
-// SetLevelHidden hides or unhides a level. Progress is never touched.
-func (s *AngkaAdminService) SetLevelHidden(adminID, id uuid.UUID, hidden bool) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
-		l, err := lockLevel(tx, id)
-		if err != nil {
-			return err
-		}
-		return s.setStatus(tx, l, AuditEntityAngkaLevel, id.String(), l.Status, l.PublishedVersionID != nil, hidden, adminID)
-	})
-}
-
-// SetLevelFree sets whether a level plays without Akses Premium. Any number
-// of levels may be free.
-func (s *AngkaAdminService) SetLevelFree(adminID, id uuid.UUID, free bool) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
-		l, err := lockLevel(tx, id)
-		if err != nil {
-			return err
-		}
-		if err := tx.Model(l).Updates(map[string]interface{}{
-			"is_free": free, "updated_by": adminID, "updated_at": time.Now(),
-		}).Error; err != nil {
-			return err
-		}
-		action := AuditSetFree
-		if !free {
-			action = AuditUnsetFree
-		}
-		return s.audit.Record(tx, adminID, action, AuditEntityAngkaLevel, id.String(),
-			map[string]bool{"is_free": l.IsFree}, map[string]bool{"is_free": free})
-	})
-}
-
-// ReorderLevels sets sort_order 1..n in the order of ids, which must list
-// every level exactly once.
-func (s *AngkaAdminService) ReorderLevels(adminID uuid.UUID, ids []uuid.UUID) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
-		var all []models.AngkaLevel
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Order("sort_order ASC").Find(&all).Error; err != nil {
-			return err
-		}
-		if len(ids) != len(all) {
-			return ErrInvalidOrder
-		}
-		known := map[uuid.UUID]bool{}
-		before := make([]uuid.UUID, len(all))
-		for i, l := range all {
-			known[l.ID] = true
-			before[i] = l.ID
-		}
-		seen := map[uuid.UUID]bool{}
-		for _, id := range ids {
-			if !known[id] || seen[id] {
-				return ErrInvalidOrder
-			}
-			seen[id] = true
-		}
-		for i, id := range ids {
-			if err := tx.Model(&models.AngkaLevel{}).Where("id = ?", id).
-				Update("sort_order", i+1).Error; err != nil {
-				return err
-			}
-		}
-		return s.audit.Record(tx, adminID, AuditReorder, AuditEntityAngkaLevel, "order",
-			map[string]interface{}{"order": before}, map[string]interface{}{"order": ids})
-	})
-}
-
-// DeleteLevel removes a never-published level that no level requires.
-func (s *AngkaAdminService) DeleteLevel(adminID, id uuid.UUID) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
-		l, err := lockLevel(tx, id)
-		if err != nil {
-			return err
-		}
-		var versions int64
-		if err := tx.Model(&models.AngkaLevelVersion{}).Where("level_id = ?", id).Count(&versions).Error; err != nil {
-			return err
-		}
-		if versions > 0 {
-			return ErrLevelInUse
-		}
-		var others []models.AngkaLevel
-		if err := tx.Where("id <> ?", id).Find(&others).Error; err != nil {
-			return err
-		}
-		for _, o := range others {
-			if p := parseLevel(o.Draft).PrerequisiteID; p != nil && *p == id {
-				return ErrLevelInUse
-			}
-		}
-		var required int64
-		if err := tx.Model(&models.AngkaLevelVersion{}).
-			Where("content->>'prerequisite_id' = ?", id.String()).Count(&required).Error; err != nil {
-			return err
-		}
-		if required > 0 {
-			return ErrLevelInUse
-		}
-		if err := tx.Delete(l).Error; err != nil {
-			return err
-		}
-		return s.audit.Record(tx, adminID, AuditDelete, AuditEntityAngkaLevel, id.String(), parseLevel(l.Draft), nil)
-	})
-}
-
-// PreviewQuestion is one generated question with its object resolved.
-type PreviewQuestion struct {
-	Count  int              `json:"count"`
-	Size   int              `json:"size"`
-	Layout string           `json:"layout"`
-	Points []angkagen.Point `json:"points"`
-	Object *AngkaObjectView `json:"object"`
-}
-
-// LevelPreview is what the backoffice's Pratinjau soal renders.
-type LevelPreview struct {
-	Seed       uint32            `json:"seed"`
-	Questions  []PreviewQuestion `json:"questions"`
-	CountAudio map[string]string `json:"count_audio"`
-}
-
-// PreviewLevel generates questions for an unsaved draft and seed, using the
-// draft's objects that aren't hidden (draft media when never published).
-func (s *AngkaAdminService) PreviewLevel(id uuid.UUID, draft models.AngkaLevelContent, seed uint32) (*LevelPreview, error) {
-	var l models.AngkaLevel
-	if err := s.db.Where("id = ?", id).First(&l).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrAngkaLevelNotFound
-		}
-		return nil, err
-	}
-	normalizeLevel(&draft)
-	if errs := validateLevelShape(draft); len(errs) > 0 {
-		return nil, &ValidationFailedError{Fields: errs}
-	}
-	views, err := objectViews(s.db, s.assets, draft.ObjectIDs, true)
-	if err != nil {
-		return nil, err
-	}
-	byID := map[uuid.UUID]AngkaObjectView{}
-	var usable []uuid.UUID
-	for _, v := range views {
-		if !v.Hidden {
-			byID[v.ID] = v
-			usable = append(usable, v.ID)
-		}
-	}
-	qs := generate(draft, usable, seed)
-	out := &LevelPreview{Seed: seed, Questions: make([]PreviewQuestion, len(qs))}
-	for i, q := range qs {
-		pq := PreviewQuestion{Count: q.Count, Size: q.Size, Layout: q.Layout, Points: q.Points}
-		if oid, err := uuid.Parse(q.ObjectID); err == nil {
-			o := byID[oid]
-			pq.Object = &o
-		}
-		out.Questions[i] = pq
-	}
-	out.CountAudio, err = countAudio(s.db, s.assets, draft.Range.Max)
-	return out, err
 }

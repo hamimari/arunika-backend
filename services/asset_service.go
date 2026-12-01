@@ -36,7 +36,10 @@ func (s *AssetService) view(a models.ContentAsset) AssetView {
 }
 
 // Upload validates data as kind and stores it under huruf/<sha256>.<ext>.
-// Bytes already uploaded return the existing asset without writing again.
+// Bytes already uploaded return the existing asset, but the object is written
+// again: the key is content-addressed, so this is harmless, and it restores a
+// file that went missing (a cleaned dev media dir, a deleted R2 object) —
+// otherwise re-uploading could never fix the 404.
 func (s *AssetService) Upload(ctx context.Context, adminID uuid.UUID, kind, originalName string, data []byte) (*AssetView, bool, error) {
 	info, err := inspectAsset(kind, data)
 	if err != nil {
@@ -48,6 +51,9 @@ func (s *AssetService) Upload(ctx context.Context, adminID uuid.UUID, kind, orig
 	var existing models.ContentAsset
 	err = s.db.Where("sha256 = ?", hash).First(&existing).Error
 	if err == nil {
+		if err := s.store.Put(ctx, existing.StorageKey, existing.Mime, data); err != nil {
+			return nil, false, fmt.Errorf("store asset: %w", err)
+		}
 		v := s.view(existing)
 		return &v, false, nil
 	}

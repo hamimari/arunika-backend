@@ -24,17 +24,20 @@ const maxAngkaAnswer = 99
 
 // AngkaSessionView is a started or resumed session with everything the app
 // needs to regenerate and play it, pinned to the version it started on.
+// Objects holds the counted and the distractor objects.
 type AngkaSessionView struct {
-	ID           uuid.UUID                `json:"session_id"`
-	LevelID      uuid.UUID                `json:"level_id"`
-	LevelVersion int                      `json:"level_version"`
-	Seed         uint32                   `json:"seed"`
-	Status       string                   `json:"status"`
-	ObjectIDs    []uuid.UUID              `json:"object_ids"`
-	Answers      []models.AngkaAnswer     `json:"answers"`
-	Content      models.AngkaLevelContent `json:"content"`
-	Objects      []AngkaObjectView        `json:"objects"`
-	CountAudio   map[string]string        `json:"count_audio"`
+	ID            uuid.UUID                `json:"session_id"`
+	LevelID       uuid.UUID                `json:"level_id"`
+	LevelVersion  int                      `json:"level_version"`
+	Seed          uint32                   `json:"seed"`
+	Status        string                   `json:"status"`
+	ObjectIDs     []uuid.UUID              `json:"object_ids"`
+	DistractorIDs []uuid.UUID              `json:"distractor_ids"`
+	WeakCounts    []int                    `json:"weak_counts"`
+	Answers       []models.AngkaAnswer     `json:"answers"`
+	Content       models.AngkaLevelContent `json:"content"`
+	Objects       []AngkaObjectView        `json:"objects"`
+	CountAudio    map[string]string        `json:"count_audio"`
 }
 
 func sessionAnswers(s *models.AngkaSession) []models.AngkaAnswer {
@@ -43,10 +46,22 @@ func sessionAnswers(s *models.AngkaSession) []models.AngkaAnswer {
 	return out
 }
 
-func sessionObjects(s *models.AngkaSession) []uuid.UUID {
+func jsonIDs(raw models.JSONB) []uuid.UUID {
 	out := []uuid.UUID{}
-	_ = json.Unmarshal(s.ObjectIDs, &out)
+	_ = json.Unmarshal(raw, &out)
 	return out
+}
+
+// sessionInput is the snapshot a session's questions are generated from.
+func sessionInput(s *models.AngkaSession) genInput {
+	weak := []int{}
+	_ = json.Unmarshal(s.WeakCounts, &weak)
+	return genInput{
+		objectIDs:     jsonIDs(s.ObjectIDs),
+		distractorIDs: jsonIDs(s.DistractorIDs),
+		weak:          weak,
+		seed:          uint32(s.Seed),
+	}
 }
 
 func randomSeed() (uint32, error) {
@@ -99,53 +114,49 @@ func loadSession(tx *gorm.DB, childID, id uuid.UUID, lock bool) (*models.AngkaSe
 	return &sess, parseLevel(v.Content), v.Version, nil
 }
 
-// finishedCount is how many questions have a correct try or no tries left.
-func finishedCount(qs []angkagen.Question, answers []models.AngkaAnswer) int {
+// finishedCount is how many questions are done: answered right, or out of
+// tries.
+func finishedCount(qs []angkagen.Question, answers []models.AngkaAnswer, maxWrong int) int {
 	n := 0
 	for _, a := range answers {
 		if a.Q < 1 || a.Q > len(qs) {
 			continue
 		}
-		if questionFinished(qs[a.Q-1].Count, a.Tries) {
+		if questionFinished(qs[a.Q-1].Count, a.Tries, maxWrong) {
 			n++
 		}
 	}
 	return n
 }
 
-// questionFinished reports whether the child has given the right answer;
-// a child keeps trying until they do.
-func questionFinished(count int, tries []int) bool {
-	for _, t := range tries {
-		if t == count {
-			return true
-		}
-	}
-	return false
-}
-
 // StartSession starts a level, or resumes the child's in-progress session on
 // it. Checks run in order: the child (404), the level (404), access (402),
-// then the prerequisite (409).
+// then the level order (409).
 func (s *AngkaService) StartSession(userID, childID, levelID uuid.UUID, restart bool) (*AngkaSessionView, error) {
-	if err := s.ownedChild(userID, childID); err != nil {
-		return nil, err
-	}
-	rows, err := visibleLevels(s.db, "l.id = ?", levelID)
+	c, err := s.child(userID, childID)
 	if err != nil {
 		return nil, err
 	}
-	if len(rows) == 0 {
+	premium, err := s.entitlement.HasActiveSubscription(userID)
+	if err != nil {
+		return nil, err
+	}
+	l, err := loadLadder(s.db, startAge(c.DateOfBirth, s.now()), premium)
+	if err != nil {
+		return nil, err
+	}
+	i := l.index(levelID)
+	if i < 0 {
 		return nil, ErrAngkaLevelNotFound
 	}
-	level := rows[0]
-	if err := s.canAccess(userID, level.IsFree); err != nil {
+	if !l.accessible(i) {
+		return nil, ErrPremiumRequired
+	}
+	if err := s.checkPrerequisite(childID, l.prerequisite(i)); err != nil {
 		return nil, err
 	}
-	content := parseLevel(level.Content)
-	if err := s.checkPrerequisite(childID, content.PrerequisiteID); err != nil {
-		return nil, err
-	}
+	level := l.levels[i]
+	content := level.content
 
 	var sess *models.AngkaSession
 	err = s.db.Transaction(func(tx *gorm.DB) error {
@@ -183,6 +194,18 @@ func (s *AngkaService) StartSession(userID, childID, levelID uuid.UUID, restart 
 		if err != nil {
 			return err
 		}
+		distractors := []uuid.UUID{}
+		if content.Layout == angkagen.LayoutMixed && content.Distractors.Enabled {
+			if distractors, err = s.objectSnapshot(tx, content.Distractors.ObjectIDs); err != nil {
+				return err
+			}
+		}
+		weak := []int{}
+		if content.WeakWeighting {
+			if weak, err = weakCounts(tx, childID, content.Range.Min, content.Range.Max, time.Now().Add(-reportWindow)); err != nil {
+				return err
+			}
+		}
 		seed, err := randomSeed()
 		if err != nil {
 			return err
@@ -191,6 +214,7 @@ func (s *AngkaService) StartSession(userID, childID, levelID uuid.UUID, restart 
 		created := models.AngkaSession{
 			ChildID: childID, LevelID: levelID, LevelVersionID: level.VersionID,
 			Seed: int64(seed), ObjectIDs: models.ToJSONB(snapshot), Answers: models.JSONB("[]"),
+			DistractorIDs: models.ToJSONB(distractors), WeakCounts: models.ToJSONB(weak),
 			Status: models.AngkaSessionInProgress, StartedAt: now, UpdatedAt: now,
 		}
 		if err := tx.Create(&created).Error; err != nil {
@@ -207,16 +231,11 @@ func (s *AngkaService) StartSession(userID, childID, levelID uuid.UUID, restart 
 	return s.sessionView(childID, sess.ID)
 }
 
-// checkPrerequisite answers ErrLevelLocked when the level's prerequisite is
-// visible and the child hasn't completed it. A hidden or unpublished
-// prerequisite counts as met, so hiding a level never strands the next.
+// checkPrerequisite answers ErrLevelLocked when the level that opens this
+// one hasn't been completed by the child.
 func (s *AngkaService) checkPrerequisite(childID uuid.UUID, prereq *uuid.UUID) error {
 	if prereq == nil {
 		return nil
-	}
-	rows, err := visibleLevels(s.db, "l.id = ?", *prereq)
-	if err != nil || len(rows) == 0 {
-		return err
 	}
 	var done int64
 	if err := s.db.Model(&models.AngkaLevelProgress{}).
@@ -230,9 +249,12 @@ func (s *AngkaService) checkPrerequisite(childID uuid.UUID, prereq *uuid.UUID) e
 	return nil
 }
 
-// objectSnapshot keeps the level's objects that can be used in new
+// objectSnapshot keeps the given objects that can be used in new
 // questions; if every one was hidden, it keeps them all rather than fail.
 func (s *AngkaService) objectSnapshot(tx *gorm.DB, ids []uuid.UUID) ([]uuid.UUID, error) {
+	if len(ids) == 0 {
+		return []uuid.UUID{}, nil
+	}
 	var objs []models.AngkaObject
 	if err := tx.Where("id IN ?", ids).Find(&objs).Error; err != nil {
 		return nil, err
@@ -258,30 +280,34 @@ func (s *AngkaService) sessionView(childID, id uuid.UUID) (*AngkaSessionView, er
 	if err != nil {
 		return nil, err
 	}
-	objectIDs := sessionObjects(sess)
-	lv, err := s.levelView(s.db, sess.LevelID, version, content, objectIDs)
+	in := sessionInput(sess)
+	lv, err := s.levelView(s.db, sess.LevelID, version, content, append(append([]uuid.UUID{}, in.objectIDs...), in.distractorIDs...))
 	if err != nil {
 		return nil, err
 	}
 	return &AngkaSessionView{
 		ID: sess.ID, LevelID: sess.LevelID, LevelVersion: version, Seed: uint32(sess.Seed),
-		Status: sess.Status, ObjectIDs: objectIDs, Answers: sessionAnswers(sess),
+		Status: sess.Status, ObjectIDs: in.objectIDs, DistractorIDs: in.distractorIDs,
+		WeakCounts: in.weak, Answers: sessionAnswers(sess),
 		Content: content, Objects: lv.Objects, CountAudio: lv.CountAudio,
 	}, nil
 }
 
-// TryResult is a recorded try and the server's verdict on it.
+// TryResult is a recorded try and the server's verdict on it. Revealed is
+// true when the question ran out of tries and the answer is shown.
 type TryResult struct {
 	Q        int                  `json:"q"`
 	Try      int                  `json:"try"`
 	Correct  bool                 `json:"correct"`
 	Finished bool                 `json:"finished"`
+	Revealed bool                 `json:"revealed"`
 	Answers  []models.AngkaAnswer `json:"answers"`
 }
 
 // RecordTry appends try number try for question q. A repeat of a recorded
 // try with the same answer is a no-op. Only ownership is checked, not
 // access, so a level started before a subscription ended can be finished.
+// The first try on a question is also stored as a question result.
 func (s *AngkaService) RecordTry(userID, childID, sessionID uuid.UUID, q, try, answer int) (*TryResult, error) {
 	if err := s.ownedChild(userID, childID); err != nil {
 		return nil, err
@@ -292,11 +318,13 @@ func (s *AngkaService) RecordTry(userID, childID, sessionID uuid.UUID, q, try, a
 		if err != nil {
 			return err
 		}
-		qs := generate(content, sessionObjects(sess), uint32(sess.Seed))
+		qs := generate(content, sessionInput(sess))
 		if q < 1 || q > len(qs) || try < 1 || answer < 0 || answer > maxAngkaAnswer {
 			return ErrInvalidTry
 		}
-		count := qs[q-1].Count
+		question := qs[q-1]
+		count := question.Count
+		maxWrong := content.MaxWrongTries
 		answers := sessionAnswers(sess)
 		idx := -1
 		for i, a := range answers {
@@ -316,22 +344,34 @@ func (s *AngkaService) RecordTry(userID, childID, sessionID uuid.UUID, q, try, a
 			}
 		case sess.Status != models.AngkaSessionInProgress,
 			try != len(tries)+1,
-			try > angkaMaxWrongTries && answer != count,
-			questionFinished(count, tries):
+			maxWrong == 0 && try > angkaMaxWrongTries && answer != count,
+			questionFinished(count, tries, maxWrong):
 			return ErrInvalidTry
 		default:
 			answers[idx].Tries = append(tries, answer)
 			sort.Slice(answers, func(i, j int) bool { return answers[i].Q < answers[j].Q })
+			now := time.Now()
 			if err := tx.Model(sess).Updates(map[string]interface{}{
-				"answers": models.ToJSONB(answers), "updated_at": time.Now(),
+				"answers": models.ToJSONB(answers), "updated_at": now,
 			}).Error; err != nil {
 				return err
 			}
+			if try == 1 {
+				if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&models.AngkaQuestionResult{
+					SessionID: sess.ID, Q: q, ChildID: childID, LevelID: sess.LevelID,
+					Count: count, AnswerMode: content.AnswerMode, FirstCorrect: answer == count,
+					Review: question.Review, AnsweredAt: now,
+				}).Error; err != nil {
+					return err
+				}
+			}
 		}
 		final := answersFor(answers, q)
+		finished := questionFinished(count, final, maxWrong)
+		correct := answer == count
 		out = &TryResult{
-			Q: q, Try: try, Correct: answer == count,
-			Finished: questionFinished(count, final), Answers: answers,
+			Q: q, Try: try, Correct: correct, Finished: finished,
+			Revealed: finished && !questionFinished(count, final, 0), Answers: answers,
 		}
 		return nil
 	})
@@ -348,21 +388,30 @@ func answersFor(answers []models.AngkaAnswer, q int) []int {
 }
 
 // CompleteResult is the server's scoring of a finished session.
+// AgeGroupCompleted is set the first time finishing this level opens the
+// next age group.
 type CompleteResult struct {
-	Stars            int         `json:"stars"`
-	FirstCorrect     int         `json:"first_correct"`
-	BestStars        int         `json:"best_stars"`
-	UnlockedLevelIDs []uuid.UUID `json:"unlocked_level_ids"`
+	Stars             int         `json:"stars"`
+	FirstCorrect      int         `json:"first_correct"`
+	BestStars         int         `json:"best_stars"`
+	UnlockedLevelIDs  []uuid.UUID `json:"unlocked_level_ids"`
+	AgeGroupCompleted *int        `json:"age_group_completed"`
 }
 
 // CompleteSession regenerates the session's questions, scores the recorded
 // tries and updates progress. Completing again returns the same result.
 func (s *AngkaService) CompleteSession(userID, childID, sessionID uuid.UUID) (*CompleteResult, error) {
-	if err := s.ownedChild(userID, childID); err != nil {
+	c, err := s.child(userID, childID)
+	if err != nil {
 		return nil, err
 	}
+	premium, err := s.entitlement.HasActiveSubscription(userID)
+	if err != nil {
+		return nil, err
+	}
+	start := startAge(c.DateOfBirth, s.now())
 	var out *CompleteResult
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err = s.db.Transaction(func(tx *gorm.DB) error {
 		sess, content, _, err := loadSession(tx, childID, sessionID, true)
 		if err != nil {
 			return err
@@ -374,17 +423,16 @@ func (s *AngkaService) CompleteSession(userID, childID, sessionID uuid.UUID) (*C
 			return progErr
 		}
 		if sess.Status == models.AngkaSessionCompleted {
-			unlocked := []uuid.UUID{}
-			_ = json.Unmarshal(sess.Unlocked, &unlocked)
 			out = &CompleteResult{
 				Stars: deInt(sess.Stars), FirstCorrect: deInt(sess.FirstCorrect),
-				BestStars: prog.BestStars, UnlockedLevelIDs: unlocked,
+				BestStars: prog.BestStars, UnlockedLevelIDs: jsonIDs(sess.Unlocked),
+				AgeGroupCompleted: sess.AgeGroupCompleted,
 			}
 			return nil
 		}
-		qs := generate(content, sessionObjects(sess), uint32(sess.Seed))
+		qs := generate(content, sessionInput(sess))
 		answers := sessionAnswers(sess)
-		if finishedCount(qs, answers) < len(qs) {
+		if finishedCount(qs, answers, content.MaxWrongTries) < len(qs) {
 			return ErrSessionIncomplete
 		}
 		first := 0
@@ -395,15 +443,17 @@ func (s *AngkaService) CompleteSession(userID, childID, sessionID uuid.UUID) (*C
 		}
 		stars := starsFor(first, content.Stars)
 		unlocked := []uuid.UUID{}
+		var groupDone *int
 		if !prog.Completed {
-			if unlocked, err = s.unlockedBy(tx, sess.LevelID); err != nil {
+			if unlocked, groupDone, err = s.unlockedBy(tx, sess.LevelID, start, premium); err != nil {
 				return err
 			}
 		}
 		now := time.Now()
 		if err := tx.Model(sess).Updates(map[string]interface{}{
 			"status": models.AngkaSessionCompleted, "stars": stars, "first_correct": first,
-			"unlocked": models.ToJSONB(unlocked), "completed_at": now, "updated_at": now,
+			"unlocked": models.ToJSONB(unlocked), "age_group_completed": groupDone,
+			"completed_at": now, "updated_at": now,
 		}).Error; err != nil {
 			return err
 		}
@@ -421,7 +471,10 @@ func (s *AngkaService) CompleteSession(userID, childID, sessionID uuid.UUID) (*C
 		}).Error; err != nil {
 			return err
 		}
-		out = &CompleteResult{Stars: stars, FirstCorrect: first, BestStars: best, UnlockedLevelIDs: unlocked}
+		out = &CompleteResult{
+			Stars: stars, FirstCorrect: first, BestStars: best,
+			UnlockedLevelIDs: unlocked, AgeGroupCompleted: groupDone,
+		}
 		return nil
 	})
 	return out, err
@@ -434,15 +487,29 @@ func deInt(p *int) int {
 	return *p
 }
 
-// unlockedBy lists visible levels whose published prerequisite is levelID.
-func (s *AngkaService) unlockedBy(tx *gorm.DB, levelID uuid.UUID) ([]uuid.UUID, error) {
-	rows, err := visibleLevels(tx, "v.content->>'prerequisite_id' = ?", levelID.String())
+// unlockedBy is the playable levels that completing levelID opens (those
+// whose prerequisite it is in the caller's chain), and the age group finished when
+// one of them starts a new group.
+func (s *AngkaService) unlockedBy(tx *gorm.DB, levelID uuid.UUID, start int, premium bool) ([]uuid.UUID, *int, error) {
+	l, err := loadLadder(tx, start, premium)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	out := make([]uuid.UUID, len(rows))
-	for i, r := range rows {
-		out[i] = r.ID
+	i := l.index(levelID)
+	out := []uuid.UUID{}
+	if i < 0 {
+		return out, nil, nil
 	}
-	return out, nil
+	var group *int
+	for j := i + 1; j < len(l.levels); j++ {
+		p := l.prerequisite(j)
+		if p == nil || *p != levelID || !l.accessible(j) {
+			continue
+		}
+		out = append(out, l.levels[j].ID)
+		if a := l.levels[i].content.Age; group == nil && l.levels[j].content.Age != a {
+			group = &a
+		}
+	}
+	return out, group, nil
 }

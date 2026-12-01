@@ -259,7 +259,12 @@ func (h *AdminAngkaHandler) CreateLevel(c *gin.Context) {
 	if !isAdmin {
 		return
 	}
-	d, err := h.service.CreateLevel(adminID)
+	// The body is optional: {age} picks the age group the level joins.
+	var req struct {
+		Age int `json:"age"`
+	}
+	_ = c.ShouldBindJSON(&req)
+	d, err := h.service.CreateLevel(adminID, req.Age)
 	if err != nil {
 		adminAngkaFail(c, err)
 		return

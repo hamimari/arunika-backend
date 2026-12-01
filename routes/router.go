@@ -287,6 +287,8 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		angkaChild.POST("/sessions", angkaHandler.StartSession)
 		angkaChild.PATCH("/sessions/:id", angkaHandler.RecordTry)
 		angkaChild.POST("/sessions/:id/complete", angkaHandler.CompleteSession)
+		angkaChild.GET("/report", angkaHandler.Report)
+		angkaChild.POST("/tracing/:digit/complete", angkaHandler.CompleteTracing)
 	}
 
 	// Uploaded media, served by the API only with the local driver (dev and
@@ -410,7 +412,13 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		admin.POST("/angka/levels/:id/set-free", publisher, adminAngka.SetLevelFree)
 		admin.POST("/angka/levels/:id/unset-free", publisher, adminAngka.UnsetLevelFree)
 		admin.DELETE("/angka/levels/:id", publisher, adminAngka.DeleteLevel)
-		admin.POST("/assets", adminAssets.Upload)
+		if reg.MediaUploadsEnabled {
+			admin.POST("/assets", adminAssets.Upload)
+		} else {
+			admin.POST("/assets", func(c *gin.Context) {
+				c.JSON(http.StatusGone, gin.H{"error": "uploads are disabled; enter an https URL instead", "code": "UPLOADS_DISABLED"})
+			})
+		}
 		admin.GET("/audit-log", adminRoles.AuditLog)
 		admin.GET("/admins", adminRoles.List)
 		admin.PATCH("/admins/:id/role", publisher, adminRoles.SetRole)
