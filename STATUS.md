@@ -30,3 +30,13 @@ Not built yet: recognition (`nature/` package, Pl@ntNet and BioCLIP adapters, `n
 
 Run: `go build`, `go vet`, `go test ./...` twice, against a local PostgreSQL 16.
 NOT run: `golangci-lint`, `make test-e2e`, anything against the real Pl@ntNet or R2.
+
+## Tanya Alam — slice 2: recognition core (`nature/`)
+
+Done, with unit tests (`go test ./nature`) and a DB-backed test (`tests/api/nature_store_test.go`):
+- Provider interface, Pl@ntNet adapter (daily guard 450, 404 = no species), router with one fallback inside a 5 s budget.
+- Calibration curves, confidence bands, safety rules (strictest wins; snakes, spiders, mushrooms, wasps/bees never "ok"; look-alikes raise the level; on-device hint labels set a floor even with no provider).
+- `Engine.Identify`: answers only from reviewed library versions or group templates; provider text and scores never reach the answer; stale clips are not played; provider failure gives a template answer and `ProviderFailed` (for quota refund).
+- `DBStore`: library lookups, live-only content, templates, settings, calibration.
+
+Not done yet: HTTP endpoints, quota/Redis caps, journal/missions, workers, the BioCLIP service and its Go adapter (nothing calls the engine yet; flag `tanya_alam` stays off). Not run: Pl@ntNet against the real API (no key), BioCLIP at all.
