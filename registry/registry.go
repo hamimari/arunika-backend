@@ -47,6 +47,7 @@ type ServiceRegistry struct {
 	AngkaService           *services.AngkaService
 	AngkaAdminService      *services.AngkaAdminService
 	NatureService          *services.NatureService
+	NatureAdminService     *services.NatureAdminService
 	// MediaLocalDir is set when media are stored on local disk (dev, e2e)
 	// and served by the API under /media.
 	MediaLocalDir string
@@ -104,6 +105,7 @@ func NewServiceRegistry(db *gorm.DB, redis *redis.Client) *ServiceRegistry {
 		AngkaService:           services.NewAngkaService(db, assetSvc, entitlementSvc),
 		AngkaAdminService:      services.NewAngkaAdminService(db, assetSvc, auditSvc),
 		NatureService:          natureSvc,
+		NatureAdminService:     services.NewNatureAdminService(db, auditSvc, services.NewHTTPAudioChecker(), natureSvc),
 		MediaLocalDir:          mediaDir,
 	}
 }

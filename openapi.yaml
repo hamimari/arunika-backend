@@ -82,6 +82,20 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/GrowthError" }
+    NatureAdminError:
+      description: >-
+        Client error. 403 APPROVER_REQUIRED, 404 NOT_FOUND, 409 SPECIES_EXISTS /
+        SPECIES_CONFLICT (stale editor) / NOT_SUBMITTED, 422 INVALID_FIELDS /
+        INCOMPLETE / CLIPS_INVALID / AUDIO_UNREACHABLE / SAFETY_TOO_LOW (with
+        fields where they apply).
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: { type: string }
+              code: { type: string }
+              fields: { type: array, items: { type: string } }
     HurufAdminError:
       description: >-
         Client error. 403 ROLE_REQUIRED (publisher-only action), 404
@@ -4590,6 +4604,238 @@ paths:
                   page: { type: integer }
                   per_page: { type: integer }
         "4XX": { $ref: "#/components/responses/HurufAdminError" }
+  /admin/nature/species:
+    get:
+      tags: [admin]
+      summary: "Species library list (filters: status, group, q, pending, page, per_page)"
+      operationId: getadmin_nature_species
+      security: [{ adminAuth: [] }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { type: object } }
+        "4XX": { $ref: "#/components/responses/NatureAdminError" }
+    post:
+      tags: [admin]
+      summary: "Create an empty draft species"
+      operationId: postadmin_nature_species
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "201":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: object }
+        "4XX": { $ref: "#/components/responses/NatureAdminError" }
+  /admin/nature/species/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [admin]
+      summary: "A species with its latest content, versions and look-alikes"
+      operationId: getadmin_nature_species_id
+      security: [{ adminAuth: [] }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: object }
+        "4XX": { $ref: "#/components/responses/NatureAdminError" }
+    put:
+      tags: [admin]
+      summary: "Save a species as a new version (base_version guards stale editors)"
+      operationId: putadmin_nature_species_id
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: object }
+        "4XX": { $ref: "#/components/responses/NatureAdminError" }
+  /admin/nature/species/{id}/submit:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [admin]
+      summary: "Send the latest version to the approvers"
+      operationId: postadmin_nature_species_id_submit
+      security: [{ adminAuth: [] }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: object }
+        "4XX": { $ref: "#/components/responses/NatureAdminError" }
+  /admin/nature/species/{id}/approve:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [admin]
+      summary: "Approver: make the submitted version the served one"
+      operationId: postadmin_nature_species_id_approve
+      security: [{ adminAuth: [] }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: object }
+        "4XX": { $ref: "#/components/responses/NatureAdminError" }
+  /admin/nature/species/{id}/return:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [admin]
+      summary: "Approver: send the submitted version back to the writer"
+      operationId: postadmin_nature_species_id_return
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: object }
+        "4XX": { $ref: "#/components/responses/NatureAdminError" }
+  /admin/nature/species/{id}/lookalikes:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [admin]
+      summary: "Replace the look-alike set of a species"
+      operationId: putadmin_nature_species_id_lookalikes
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: object }
+        "4XX": { $ref: "#/components/responses/NatureAdminError" }
+  /admin/nature/templates:
+    get:
+      tags: [admin]
+      summary: "Group templates used when a taxon has no live species"
+      operationId: getadmin_nature_templates
+      security: [{ adminAuth: [] }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { type: object } }
+        "4XX": { $ref: "#/components/responses/NatureAdminError" }
+  /admin/nature/templates/{group}:
+    parameters:
+      - { name: group, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [admin]
+      summary: "Approver: edit a group template (never-safe floors apply)"
+      operationId: putadmin_nature_templates_group
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: object }
+        "4XX": { $ref: "#/components/responses/NatureAdminError" }
+  /admin/nature/queue:
+    get:
+      tags: [admin]
+      summary: "Writing queue: taxa answered by templates, never-safe groups first"
+      operationId: getadmin_nature_queue
+      security: [{ adminAuth: [] }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { type: object } }
+        "4XX": { $ref: "#/components/responses/NatureAdminError" }
+  /admin/nature/queue/curate:
+    post:
+      tags: [admin]
+      summary: "Create a draft species from a queue row"
+      operationId: postadmin_nature_queue_curate
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: object }
+        "4XX": { $ref: "#/components/responses/NatureAdminError" }
   /admin/admins:
     post:
       tags: [admin]

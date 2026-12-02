@@ -38,21 +38,24 @@ const (
 
 // NatureSpecies is one reviewed library entry. Its words live in versions.
 type NatureSpecies struct {
-	ID               uuid.UUID  `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
-	ScientificName   string     `gorm:"not null"                                       json:"scientific_name"`
-	Rank             string     `gorm:"not null;default:species"                       json:"rank"`
-	ParentID         *uuid.UUID `gorm:"type:uuid"                                      json:"parent_id"`
-	GroupCode        string     `gorm:"not null"                                       json:"group_code"`
-	GbifKey          *int64     `json:"gbif_key"`
-	SafetyLevel      string     `gorm:"not null;default:care"                          json:"safety_level"`
-	NeverSafe        bool       `gorm:"not null;default:false"                         json:"never_safe"`
-	ARCardID         *uuid.UUID `gorm:"column:ar_card_id;type:uuid"                    json:"ar_card_id"`
-	Status           string     `gorm:"not null;default:draft"                         json:"status"`
-	CurrentVersionID *uuid.UUID `gorm:"type:uuid"                                      json:"current_version_id"`
-	ReviewedBy       *uuid.UUID `gorm:"type:uuid"                                      json:"reviewed_by"`
-	ReviewedAt       *time.Time `json:"reviewed_at"`
-	CreatedAt        time.Time  `json:"created_at"`
-	UpdatedAt        time.Time  `json:"updated_at"`
+	ID                 uuid.UUID  `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
+	ScientificName     string     `gorm:"not null"                                       json:"scientific_name"`
+	Rank               string     `gorm:"not null;default:species"                       json:"rank"`
+	ParentID           *uuid.UUID `gorm:"type:uuid"                                      json:"parent_id"`
+	GroupCode          string     `gorm:"not null"                                       json:"group_code"`
+	GbifKey            *int64     `json:"gbif_key"`
+	SafetyLevel        string     `gorm:"not null;default:care"                          json:"safety_level"`
+	NeverSafe          bool       `gorm:"not null;default:false"                         json:"never_safe"`
+	ARCardID           *uuid.UUID `gorm:"column:ar_card_id;type:uuid"                    json:"ar_card_id"`
+	Status             string     `gorm:"not null;default:draft"                         json:"status"`
+	CurrentVersionID   *uuid.UUID `gorm:"type:uuid"                                      json:"current_version_id"`
+	ReviewedBy         *uuid.UUID `gorm:"type:uuid"                                      json:"reviewed_by"`
+	ReviewedAt         *time.Time `json:"reviewed_at"`
+	SubmittedVersionID *uuid.UUID `gorm:"type:uuid" json:"submitted_version_id"`
+	SubmittedBy        *uuid.UUID `gorm:"type:uuid" json:"submitted_by"`
+	SubmittedAt        *time.Time `json:"submitted_at"`
+	CreatedAt          time.Time  `json:"created_at"`
+	UpdatedAt          time.Time  `json:"updated_at"`
 }
 
 func (NatureSpecies) TableName() string { return "nature_species" }

@@ -98,7 +98,8 @@ type Env struct {
 }
 
 // Nature is the Tanya Alam service, for injecting fake providers.
-func (e *Env) Nature() *services.NatureService { return e.reg.NatureService }
+func (e *Env) Nature() *services.NatureService           { return e.reg.NatureService }
+func (e *Env) NatureAdmin() *services.NatureAdminService { return e.reg.NatureAdminService }
 
 func NewAPIEnv(t *testing.T) *Env {
 	t.Helper()
