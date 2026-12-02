@@ -31,6 +31,6 @@ func RequireAdminRole(db *gorm.DB, roles ...string) gin.HandlerFunc {
 				return
 			}
 		}
-		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "this action needs the publisher role", "code": "ROLE_REQUIRED"})
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "this action needs the approver role", "code": "ROLE_REQUIRED"})
 	}
 }

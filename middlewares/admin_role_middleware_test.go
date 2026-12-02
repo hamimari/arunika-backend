@@ -36,7 +36,7 @@ func roleRouter(t *testing.T, role string, dbErr error) *httptest.ResponseRecord
 
 	r := gin.New()
 	r.POST("/x", func(c *gin.Context) { c.Set("adminID", "a1"); c.Next() },
-		RequireAdminRole(db, "publisher"),
+		RequireAdminRole(db, "approver", "admin"),
 		func(c *gin.Context) { c.String(http.StatusOK, c.GetString("adminRole")) })
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/x", nil))
@@ -44,11 +44,12 @@ func roleRouter(t *testing.T, role string, dbErr error) *httptest.ResponseRecord
 }
 
 func TestRequireAdminRole(t *testing.T) {
-	ok := roleRouter(t, "publisher", nil)
+	ok := roleRouter(t, "approver", nil)
 	assert.Equal(t, http.StatusOK, ok.Code)
-	assert.Equal(t, "publisher", ok.Body.String())
+	assert.Equal(t, "approver", ok.Body.String())
 
-	assert.Equal(t, http.StatusForbidden, roleRouter(t, "editor", nil).Code)
+	assert.Equal(t, http.StatusOK, roleRouter(t, "admin", nil).Code)
+	assert.Equal(t, http.StatusForbidden, roleRouter(t, "reviewer", nil).Code)
 	assert.Equal(t, http.StatusForbidden, roleRouter(t, "", nil).Code, "deleted or unknown admin")
 	assert.Equal(t, http.StatusForbidden, roleRouter(t, "", errors.New("db down")).Code)
 }

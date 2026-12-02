@@ -67,11 +67,72 @@ func (h *AdminRoleHandler) SetRole(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error(), "code": "ADMIN_NOT_FOUND"})
 	case errors.Is(err, services.ErrInvalidRole):
 		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error(), "code": "INVALID_ROLE"})
-	case errors.Is(err, services.ErrLastPublisher):
-		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "LAST_PUBLISHER"})
+	case errors.Is(err, services.ErrLastAdmin):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "LAST_ADMIN"})
 	default:
 		slog.Error("set admin role", "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to change role"})
+	}
+}
+
+// Create handles POST /admin/admins: an admin adds an approver or reviewer
+// who signs in with their email and the default password.
+func (h *AdminRoleHandler) Create(c *gin.Context) {
+	actor, ok := adminIDFrom(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	var req struct {
+		Email string `json:"email" binding:"required"`
+		Role  string `json:"role" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	view, err := h.roles.Create(actor, req.Email, req.Role)
+	switch {
+	case err == nil:
+		c.JSON(http.StatusCreated, gin.H{"data": view})
+	case errors.Is(err, services.ErrInvalidRole):
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error(), "code": "INVALID_ROLE"})
+	case errors.Is(err, services.ErrInvalidEmail):
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error(), "code": "INVALID_EMAIL"})
+	case errors.Is(err, services.ErrAdminEmailTaken):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "EMAIL_TAKEN"})
+	case errors.Is(err, services.ErrNoDefaultPassword):
+		slog.Error("create admin", "error", err)
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "default password is not configured", "code": "DEFAULT_PASSWORD_MISSING"})
+	default:
+		slog.Error("create admin", "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create user"})
+	}
+}
+
+// Remove handles DELETE /admin/admins/:id (soft delete).
+func (h *AdminRoleHandler) Remove(c *gin.Context) {
+	actor, ok := adminIDFrom(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	target, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "admin not found", "code": "ADMIN_NOT_FOUND"})
+		return
+	}
+	err = h.roles.Remove(actor, target)
+	switch {
+	case err == nil:
+		c.Status(http.StatusNoContent)
+	case errors.Is(err, services.ErrAdminNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": err.Error(), "code": "ADMIN_NOT_FOUND"})
+	case errors.Is(err, services.ErrLastAdmin):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "LAST_ADMIN"})
+	default:
+		slog.Error("remove admin", "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to remove user"})
 	}
 }
 

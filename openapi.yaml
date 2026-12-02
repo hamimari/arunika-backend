@@ -376,7 +376,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         email: { type: string }
-        role: { type: string, enum: [editor, publisher] }
+        role: { type: string, enum: [admin, approver, reviewer] }
     GrowthError:
       type: object
       properties:
@@ -4339,9 +4339,34 @@ paths:
                   per_page: { type: integer }
         "4XX": { $ref: "#/components/responses/HurufAdminError" }
   /admin/admins:
+    post:
+      tags: [admin]
+      summary: Create an approver or reviewer who signs in with the default password (admin only); 409 EMAIL_TAKEN, 503 DEFAULT_PASSWORD_MISSING
+      operationId: postadmin_admins
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              properties:
+                email: { type: string }
+                role: { type: string, enum: [approver, reviewer] }
+      responses:
+        "201":
+          description: The new user
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/AdminRole" }
+        "4XX": { $ref: "#/components/responses/HurufAdminError" }
     get:
       tags: [admin]
-      summary: Backoffice admins and their content roles (any admin; changing a role needs publisher)
+      summary: Backoffice users and their roles (any backoffice user)
       operationId: getadmin_admins
       security: [{ adminAuth: [] }]
       responses:
@@ -4354,12 +4379,23 @@ paths:
                 properties:
                   data: { type: array, items: { $ref: "#/components/schemas/AdminRole" } }
         "4XX": { $ref: "#/components/responses/HurufAdminError" }
+  /admin/admins/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      tags: [admin]
+      summary: Remove a backoffice user (admin only, soft delete); 409 LAST_ADMIN if no admin would remain
+      operationId: deleteadmin_admins_id
+      security: [{ adminAuth: [] }]
+      responses:
+        "204": { description: Removed }
+        "4XX": { $ref: "#/components/responses/HurufAdminError" }
   /admin/admins/{id}/role:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
     patch:
       tags: [admin]
-      summary: Change an admin's role; 409 LAST_PUBLISHER if none would remain (publisher role)
+      summary: Change a user's role (admin only); 409 LAST_ADMIN if no admin would remain
       operationId: patchadmin_admins_id_role
       security: [{ adminAuth: [] }]
       requestBody:
@@ -4370,7 +4406,7 @@ paths:
               type: object
               required: [role]
               properties:
-                role: { type: string, enum: [editor, publisher] }
+                role: { type: string, enum: [admin, approver, reviewer] }
       responses:
         "200":
           description: The admin

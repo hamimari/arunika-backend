@@ -25,6 +25,7 @@ func adminSession(t *testing.T, env *Env) (uuid.UUID, string) {
 	admin := models.AdminUser{
 		Email:        fmt.Sprintf("admin-%d@example.test", fixtures.NextSeq()),
 		PasswordHash: "x",
+		Role:         models.AdminRoleAdmin,
 	}
 	require.NoError(t, env.DB.Create(&admin).Error)
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{

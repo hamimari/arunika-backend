@@ -23,7 +23,7 @@ import (
 func editorSession(t *testing.T, env *Env) (uuid.UUID, string) {
 	t.Helper()
 	id, token := adminSession(t, env)
-	require.NoError(t, env.DB.Model(&models.AdminUser{}).Where("id = ?", id).Update("role", "editor").Error)
+	require.NoError(t, env.DB.Model(&models.AdminUser{}).Where("id = ?", id).Update("role", models.AdminRoleReviewer).Error)
 	return id, token
 }
 
@@ -191,10 +191,11 @@ func TestHuruf_SeededLettersAndRoles(t *testing.T) {
 	}
 	assert.Equal(t, 1, free)
 
-	// A new admin row defaults to publisher, like every pre-existing admin.
+	// A new admin row defaults to the least-privileged role.
 	var role string
-	require.NoError(t, env.DB.Raw("SELECT role FROM admin_users LIMIT 1").Scan(&role).Error)
-	assert.Equal(t, "publisher", role)
+	require.NoError(t, env.DB.Exec("INSERT INTO admin_users (email, password_hash) VALUES ('default-role@example.test', 'x')").Error)
+	require.NoError(t, env.DB.Raw("SELECT role FROM admin_users WHERE email = 'default-role@example.test'").Scan(&role).Error)
+	assert.Equal(t, "reviewer", role)
 }
 
 func TestHuruf_EditorCannotPublishAndDemotionIsImmediate(t *testing.T) {
@@ -218,7 +219,7 @@ func TestHuruf_EditorCannotPublishAndDemotionIsImmediate(t *testing.T) {
 	// A second publisher is demoted while holding a valid token.
 	otherID, other := adminSession(t, env)
 	assert.Equal(t, http.StatusNoContent, env.POST("/admin/huruf/letters/"+id+"/hide", other, nil).Code)
-	res := env.PATCH("/admin/admins/"+otherID.String()+"/role", publisher, map[string]string{"role": "editor"})
+	res := env.PATCH("/admin/admins/"+otherID.String()+"/role", publisher, map[string]string{"role": "reviewer"})
 	require.Equal(t, http.StatusOK, res.Code, string(res.Body))
 	assert.Equal(t, http.StatusForbidden, env.POST("/admin/huruf/letters/"+id+"/unhide", other, nil).Code)
 
@@ -228,13 +229,13 @@ func TestHuruf_EditorCannotPublishAndDemotionIsImmediate(t *testing.T) {
 	assert.EqualValues(t, 1, n)
 }
 
-func TestHuruf_LastPublisherIsProtected(t *testing.T) {
+func TestHuruf_LastAdminIsProtected(t *testing.T) {
 	env := NewAPIEnv(t)
-	// The template DB has no admins; this is the only publisher.
+	// The template DB has no admins; this is the only admin.
 	id, admin := adminSession(t, env)
-	res := env.PATCH("/admin/admins/"+id.String()+"/role", admin, map[string]string{"role": "editor"})
+	res := env.PATCH("/admin/admins/"+id.String()+"/role", admin, map[string]string{"role": "approver"})
 	assert.Equal(t, http.StatusConflict, res.Code)
-	assert.Equal(t, "LAST_PUBLISHER", res.JSON()["code"])
+	assert.Equal(t, "LAST_ADMIN", res.JSON()["code"])
 
 	list := env.GET("/admin/admins", admin)
 	require.Equal(t, http.StatusOK, list.Code)
