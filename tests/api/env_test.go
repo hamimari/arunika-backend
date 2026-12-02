@@ -18,6 +18,7 @@ import (
 
 	"arunika_backend/registry"
 	"arunika_backend/routes"
+	"arunika_backend/services"
 	"arunika_backend/tests/fixtures"
 )
 
@@ -93,7 +94,11 @@ type Env struct {
 	Router *gin.Engine
 	DB     *gorm.DB
 	Redis  *miniredis.Miniredis
+	reg    *registry.ServiceRegistry
 }
+
+// Nature is the Tanya Alam service, for injecting fake providers.
+func (e *Env) Nature() *services.NatureService { return e.reg.NatureService }
 
 func NewAPIEnv(t *testing.T) *Env {
 	t.Helper()
@@ -102,7 +107,7 @@ func NewAPIEnv(t *testing.T) *Env {
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 
 	reg := registry.NewServiceRegistry(db, rdb)
-	return &Env{T: t, Router: routes.SetupRouter(reg, rdb, db), DB: db, Redis: mr}
+	return &Env{T: t, Router: routes.SetupRouter(reg, rdb, db), DB: db, Redis: mr, reg: reg}
 }
 
 // Response wraps an HTTP result with assertions tests actually want to make.

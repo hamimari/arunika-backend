@@ -733,6 +733,154 @@ components:
           type: integer
           format: int64
           description: Gross value of the group in whole rupiah.
+    NatureCoded:
+      type: object
+      description: A Tanya Alam error. `code` is the stable part clients branch on.
+      properties:
+        error: { type: string }
+        code:
+          type: string
+          enum: [CHILD_NOT_FOUND, PURCHASE_REQUIRED, CONSENT_REQUIRED, PAUSED, DAILY_LIMIT, RATE_LIMITED, INVALID_PHOTO_KEY, PHOTO_MISSING, PHOTO_TOO_LARGE, IDENTIFICATION_NOT_FOUND, SPECIES_NOT_OFFERED, CLIENT_ID_CONFLICT, MISSION_NOT_FOUND, MISSION_NOT_DONE, TERMS_VERSION_REQUIRED]
+        terms_version: { type: string, description: Present on CONSENT_REQUIRED. }
+    NatureConfig:
+      type: object
+      properties:
+        enabled: { type: boolean, description: "false when the kill switch is on." }
+        purchased: { type: boolean, description: "The account has an active Akses Premium subscription." }
+        consent_accepted: { type: boolean, description: "The current Tanya Alam terms are accepted." }
+        terms_version: { type: string, example: "2026-12-01" }
+        daily_limit: { type: integer, example: 30 }
+        remaining_today: { type: integer, example: 29 }
+        level_thresholds: { type: array, items: { type: integer }, example: [1, 10, 20, 30, 50] }
+        device:
+          type: object
+          properties:
+            face_area_min: { type: number, example: 0.04 }
+            blur_variance_min: { type: number }
+            brightness_min: { type: number }
+            label_confidence: { type: number }
+    NatureUpload:
+      type: object
+      properties:
+        photo_key: { type: string, example: "nature/tmp/<childId>/<uuid>.jpg" }
+        upload_url: { type: string, description: "Presigned PUT URL. Absent when the server cannot presign: POST the bytes to /nature/uploads/data?key=<photo_key> instead." }
+        expires_in: { type: integer, example: 600 }
+    NatureIdentifyRequest:
+      type: object
+      required: [photo_key]
+      properties:
+        photo_key: { type: string }
+        group_hint: { type: string, example: flower, description: "On-device label of what the photo shows." }
+        hint_labels: { type: array, items: { type: string }, description: "On-device labels; snake, spider and mushroom force the strictest safety even when no provider answers." }
+    NatureAnswer:
+      type: object
+      description: Assembled only from reviewed species content or group templates. No provider text or score is ever in it.
+      properties:
+        band: { type: string, enum: [high, medium, low, refused] }
+        content_source: { type: string, enum: [curated, template] }
+        group: { type: string }
+        species_id: { type: string, format: uuid }
+        ar_card_id: { type: string, format: uuid }
+        name: { type: string }
+        name_audio_url: { type: string }
+        facts:
+          type: array
+          items:
+            type: object
+            properties:
+              text: { type: string }
+              audio_url: { type: string }
+        talk_prompt: { type: string }
+        safety:
+          type: object
+          properties:
+            level: { type: string, enum: [ok, care, no_touch, poison_eat] }
+            message: { type: string }
+            audio_url: { type: string }
+            first_aid: { type: string }
+        options:
+          type: array
+          description: The look-alike pick screen, up to three live species; only when band is medium.
+          items:
+            type: object
+            properties:
+              species_id: { type: string, format: uuid }
+              name: { type: string }
+        plantnet_credit: { type: boolean }
+    NatureIdentifyResult:
+      type: object
+      properties:
+        identification_id: { type: string, format: uuid }
+        answer: { $ref: "#/components/schemas/NatureAnswer" }
+        remaining_today: { type: integer }
+        retry: { type: boolean, description: "Every provider failed: the quota was not used and the same call may be repeated." }
+    NatureSaveRequest:
+      type: object
+      required: [client_id, identification_id, species_id]
+      properties:
+        client_id: { type: string, format: uuid, description: "Idempotency key: a repeat returns the first response." }
+        identification_id: { type: string, format: uuid }
+        species_id: { type: string, format: uuid, description: "Must have been answered, offered or picked in that identification." }
+        place_label: { type: string, maxLength: 60 }
+    NatureEntry:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        species_id: { type: string, format: uuid }
+        name: { type: string }
+        group: { type: string }
+        safety_level: { type: string, enum: [ok, care, no_touch, poison_eat] }
+        place_label: { type: string }
+        times_found: { type: integer }
+        first_found_at: { type: string, format: date-time }
+        last_found_at: { type: string, format: date-time }
+        has_card: { type: boolean }
+    NatureMission:
+      type: object
+      properties:
+        mission_id: { type: string, format: uuid }
+        code: { type: string }
+        title: { type: string }
+        progress: { type: integer }
+        count: { type: integer }
+        completed: { type: boolean }
+        claimed: { type: boolean }
+        sticker_code: { type: string }
+        completed_at: { type: string, format: date-time }
+    NatureBadge:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        feature: { type: string }
+        title: { type: string }
+        description: { type: string }
+        image_url: { type: string }
+    NatureSaveResult:
+      type: object
+      properties:
+        entry: { $ref: "#/components/schemas/NatureEntry" }
+        level_up: { type: object, nullable: true, properties: { level: { type: integer } } }
+        new_badges: { type: array, items: { $ref: "#/components/schemas/NatureBadge" } }
+        mission_updates: { type: array, items: { $ref: "#/components/schemas/NatureMission" } }
+        card_match:
+          type: object
+          nullable: true
+          description: The Kartu Koleksi card of the species. Never carries a price or a purchase action.
+          properties:
+            ar_card_id: { type: string, format: uuid }
+            title: { type: string }
+            owned: { type: boolean }
+            new_find: { type: boolean, description: "First time this child found it (Penemu)." }
+    NatureJournal:
+      type: object
+      properties:
+        entries: { type: array, items: { $ref: "#/components/schemas/NatureEntry" } }
+        species_count: { type: integer }
+        level: { type: integer }
+        next_level_at: { type: integer, nullable: true }
+        badges: { type: array, items: { $ref: "#/components/schemas/NatureBadge" } }
+        missions: { type: array, description: "This week's three missions.", items: { $ref: "#/components/schemas/NatureMission" } }
 paths:
   /cart:
     get:
@@ -3264,6 +3412,236 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/GrowthMeasurement" }
         "404": { $ref: "#/components/responses/GrowthNotFound" }
+  /children/{childId}/nature/config:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [tanya-alam]
+      summary: "Tanya Alam state for one child: enabled, bought, terms accepted, today's remaining photos"
+      operationId: getchildren_childid_nature_config
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/NatureConfig" }
+        "404": { description: "Child not found", content: { application/json: { schema: { $ref: "#/components/schemas/NatureCoded" } } } }
+  /children/{childId}/nature/consent:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [tanya-alam]
+      summary: "Record that the parent accepted the Tanya Alam terms version the app showed"
+      operationId: postchildren_childid_nature_consent
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [terms_version], properties: { terms_version: { type: string, example: "2026-12-01" } } }
+      responses:
+        "200": { description: Recorded }
+        "400": { description: terms_version is missing }
+        "404": { description: "Child not found", content: { application/json: { schema: { $ref: "#/components/schemas/NatureCoded" } } } }
+  /children/{childId}/nature/refused:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [tanya-alam]
+      summary: "Log that the on-device check refused a photo (no photo is sent)"
+      operationId: postchildren_childid_nature_refused
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { reason: { type: string, enum: [face, blur, dark, not_nature] } } }
+      responses:
+        "204": { description: Recorded }
+        "404": { description: "Child not found", content: { application/json: { schema: { $ref: "#/components/schemas/NatureCoded" } } } }
+  /children/{childId}/nature/uploads:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [tanya-alam]
+      summary: "Get a key and a 10-minute upload URL for one temporary photo (deleted within 24 hours)"
+      operationId: postchildren_childid_nature_uploads
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/NatureUpload" }
+        "402": { description: "No active Akses Premium subscription (PURCHASE_REQUIRED)", content: { application/json: { schema: { $ref: "#/components/schemas/NatureCoded" } } } }
+        "403": { description: "The current Tanya Alam terms are not accepted (CONSENT_REQUIRED)", content: { application/json: { schema: { $ref: "#/components/schemas/NatureCoded" } } } }
+        "404": { description: "Child not found", content: { application/json: { schema: { $ref: "#/components/schemas/NatureCoded" } } } }
+  /children/{childId}/nature/uploads/data:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [tanya-alam]
+      summary: "Upload the photo through the API when no presigned URL was given"
+      operationId: postchildren_childid_nature_uploads_data
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: key, in: query, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema: { type: string, format: binary }
+      responses:
+        "204": { description: Stored }
+        "400": { description: The key is not this child's }
+        "413": { description: Photo too large }
+        "402": { description: "No active Akses Premium subscription (PURCHASE_REQUIRED)", content: { application/json: { schema: { $ref: "#/components/schemas/NatureCoded" } } } }
+        "403": { description: "The current Tanya Alam terms are not accepted (CONSENT_REQUIRED)", content: { application/json: { schema: { $ref: "#/components/schemas/NatureCoded" } } } }
+        "404": { description: "Child not found", content: { application/json: { schema: { $ref: "#/components/schemas/NatureCoded" } } } }
+  /children/{childId}/nature/identify:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [tanya-alam]
+      summary: "Identify a photo. Answers from reviewed content only; uses one of the child's daily photos"
+      operationId: postchildren_childid_nature_identify
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NatureIdentifyRequest" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/NatureIdentifyResult" }
+        "400": { description: Invalid photo key }
+        "422": { description: The photo was not uploaded }
+        "402": { description: "No active Akses Premium subscription (PURCHASE_REQUIRED)", content: { application/json: { schema: { $ref: "#/components/schemas/NatureCoded" } } } }
+        "403": { description: "The current Tanya Alam terms are not accepted (CONSENT_REQUIRED)", content: { application/json: { schema: { $ref: "#/components/schemas/NatureCoded" } } } }
+        "404": { description: "Child not found", content: { application/json: { schema: { $ref: "#/components/schemas/NatureCoded" } } } }
+        "429": { description: "DAILY_LIMIT or RATE_LIMITED", content: { application/json: { schema: { $ref: "#/components/schemas/NatureCoded" } } } }
+        "503": { description: "PAUSED: the kill switch is on", content: { application/json: { schema: { $ref: "#/components/schemas/NatureCoded" } } } }
+  /children/{childId}/nature/identify/{id}/pick:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [tanya-alam]
+      summary: "The child's choice on the look-alike screen; returns the full answer for that species, never less safe than the first answer"
+      operationId: postchildren_childid_nature_identify_id_pick
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { species_id: { type: string, format: uuid }, none: { type: boolean } } }
+      responses:
+        "200":
+          description: OK. answer is null when the child picked none
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      answer: { $ref: "#/components/schemas/NatureAnswer" }
+        "422": { description: SPECIES_NOT_OFFERED }
+        "402": { description: "No active Akses Premium subscription (PURCHASE_REQUIRED)", content: { application/json: { schema: { $ref: "#/components/schemas/NatureCoded" } } } }
+        "403": { description: "The current Tanya Alam terms are not accepted (CONSENT_REQUIRED)", content: { application/json: { schema: { $ref: "#/components/schemas/NatureCoded" } } } }
+        "404": { description: "Child not found", content: { application/json: { schema: { $ref: "#/components/schemas/NatureCoded" } } } }
+  /children/{childId}/nature/identify/{id}/wrong:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [tanya-alam]
+      summary: "Flag an answer as wrong for review"
+      operationId: postchildren_childid_nature_identify_id_wrong
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: Flagged }
+        "404": { description: "Identification not found", content: { application/json: { schema: { $ref: "#/components/schemas/NatureCoded" } } } }
+  /children/{childId}/nature/journal:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [tanya-alam]
+      summary: "Save a found species. Idempotent on client_id; level, badges, missions and the card find happen in the same transaction"
+      operationId: postchildren_childid_nature_journal
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NatureSaveRequest" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/NatureSaveResult" }
+        "409": { description: CLIENT_ID_CONFLICT }
+        "422": { description: SPECIES_NOT_OFFERED }
+        "402": { description: "No active Akses Premium subscription (PURCHASE_REQUIRED)", content: { application/json: { schema: { $ref: "#/components/schemas/NatureCoded" } } } }
+        "403": { description: "The current Tanya Alam terms are not accepted (CONSENT_REQUIRED)", content: { application/json: { schema: { $ref: "#/components/schemas/NatureCoded" } } } }
+        "404": { description: "Child not found", content: { application/json: { schema: { $ref: "#/components/schemas/NatureCoded" } } } }
+    get:
+      tags: [tanya-alam]
+      summary: "The child's journal: entries, level, badges and this week's missions"
+      operationId: getchildren_childid_nature_journal
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/NatureJournal" }
+        "402": { description: "No active Akses Premium subscription (PURCHASE_REQUIRED)", content: { application/json: { schema: { $ref: "#/components/schemas/NatureCoded" } } } }
+        "403": { description: "The current Tanya Alam terms are not accepted (CONSENT_REQUIRED)", content: { application/json: { schema: { $ref: "#/components/schemas/NatureCoded" } } } }
+        "404": { description: "Child not found", content: { application/json: { schema: { $ref: "#/components/schemas/NatureCoded" } } } }
+  /children/{childId}/nature/missions/{id}/claim:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [tanya-alam]
+      summary: "Claim a finished mission of this week; returns its sticker"
+      operationId: postchildren_childid_nature_missions_id_claim
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/NatureMission" }
+        "409": { description: MISSION_NOT_DONE }
+        "402": { description: "No active Akses Premium subscription (PURCHASE_REQUIRED)", content: { application/json: { schema: { $ref: "#/components/schemas/NatureCoded" } } } }
+        "403": { description: "The current Tanya Alam terms are not accepted (CONSENT_REQUIRED)", content: { application/json: { schema: { $ref: "#/components/schemas/NatureCoded" } } } }
+        "404": { description: "Child not found", content: { application/json: { schema: { $ref: "#/components/schemas/NatureCoded" } } } }
   /learn/huruf/manifest:
     get:
       tags: [huruf]

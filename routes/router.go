@@ -249,6 +249,25 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		growth.POST("/measurements/:id/restore", growthHandler.Restore)
 	}
 
+	// ── Tanya Alam (nature photos). Needs Akses Premium (402) and the current
+	// Tanya Alam terms (403); config, consent and refused need neither.
+	natureHandler := handlers.NewNatureHandler(reg.NatureService)
+	nat := r.Group("/children/:childId/nature")
+	nat.Use(middlewares.JWTAuthMiddleware(rdb))
+	{
+		nat.GET("/config", natureHandler.Config)
+		nat.POST("/consent", natureHandler.Consent)
+		nat.POST("/refused", natureHandler.Refused)
+		nat.POST("/uploads", natureHandler.NewUpload)
+		nat.POST("/uploads/data", natureHandler.PutUpload)
+		nat.POST("/identify", natureHandler.Identify)
+		nat.POST("/identify/:id/pick", natureHandler.Pick)
+		nat.POST("/identify/:id/wrong", natureHandler.Wrong)
+		nat.POST("/journal", natureHandler.SaveJournal)
+		nat.GET("/journal", natureHandler.Journal)
+		nat.POST("/missions/:id/claim", natureHandler.ClaimMission)
+	}
+
 	// Belajar Huruf (app). Access to non-free letters needs Akses Premium,
 	// checked per letter by HurufService (402 PREMIUM_REQUIRED).
 	hurufHandler := handlers.NewHurufHandler(reg.HurufService)

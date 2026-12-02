@@ -11,6 +11,8 @@ import (
 type Library interface {
 	// ByGBIF returns the entry with this GBIF key, or nil when there is none.
 	ByGBIF(ctx context.Context, key int64) (*SpeciesRef, error)
+	// ByID returns the entry with this id, or nil.
+	ByID(ctx context.Context, id uuid.UUID) (*SpeciesRef, error)
 	// ByName returns the entry with this scientific name and rank, or nil.
 	ByName(ctx context.Context, scientific, rank string) (*SpeciesRef, error)
 	// Lookalikes returns the species listed as look-alikes of id.

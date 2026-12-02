@@ -19,6 +19,14 @@ type fakeLib struct {
 	looks  map[uuid.UUID][]SpeciesRef
 }
 
+func (f *fakeLib) ByID(_ context.Context, id uuid.UUID) (*SpeciesRef, error) {
+	for _, sp := range f.byName {
+		if sp.ID == id {
+			return sp, nil
+		}
+	}
+	return nil, nil
+}
 func (f *fakeLib) ByGBIF(_ context.Context, k int64) (*SpeciesRef, error) { return f.byGBIF[k], nil }
 func (f *fakeLib) ByName(_ context.Context, n, rank string) (*SpeciesRef, error) {
 	return f.byName[n+"|"+rank], nil
@@ -387,4 +395,23 @@ func marshal(t *testing.T, v interface{}) string {
 	b, err := jsonMarshal(v)
 	require.NoError(t, err)
 	return string(b)
+}
+
+func TestAnswerForPickedSpeciesKeepsLookalikeSafety(t *testing.T) {
+	w := newWorld()
+	harmless := w.add(species("Eristalis tenax", "insect", models.SafetyOK, true), 0, "Lalat bunga", "Tidak menyengat.")
+	wasp := w.add(species("Vespa tropica", "insect", models.SafetyNoTouch, true), 0, "Tawon", "Tawon menyengat!")
+	w.lib.looks[harmless.ID] = []SpeciesRef{*wasp}
+	e := w.engine(nil, nil)
+	a, err := e.AnswerFor(context.Background(), harmless.ID, 5)
+	require.NoError(t, err)
+	assert.Equal(t, "Lalat bunga", a.Name)
+	assert.Equal(t, models.SafetyNoTouch, a.Safety.Level, "a look-alike still raises it")
+	assert.Equal(t, models.ContentCurated, a.ContentSource)
+
+	draft := w.add(species("Draftus", "insect", models.SafetyOK, false), 0, "", "")
+	_, err = e.AnswerFor(context.Background(), draft.ID, 5)
+	assert.ErrorIs(t, err, ErrSpeciesNotLive)
+	_, err = e.AnswerFor(context.Background(), uuid.New(), 5)
+	assert.ErrorIs(t, err, ErrSpeciesNotLive)
 }
