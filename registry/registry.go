@@ -114,7 +114,7 @@ func NewServiceRegistry(db *gorm.DB, redis *redis.Client) *ServiceRegistry {
 		AccountDeletionService: services.NewAccountDeletionService(db),
 		ConsentService:         services.NewConsentService(db),
 		AuditService:           auditSvc,
-		AdminRoleService:       services.NewAdminRoleService(db, auditSvc),
+		AdminRoleService:       services.NewAdminRoleService(db, auditSvc, os.Getenv("ADMIN_DEFAULT_PASSWORD")),
 		AssetService:           assetSvc,
 		HurufService:           services.NewHurufService(db, assetSvc, entitlementSvc),
 		HurufAdminService:      services.NewHurufAdminService(db, assetSvc, auditSvc),

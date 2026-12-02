@@ -63,6 +63,7 @@ func TestMain(m *testing.M) {
 		"GOOGLE_PLAY_SERVICE_ACCOUNT_JSON": play.ServiceAccountJSON,
 		"ANDROID_PUBLISHER_BASE_URL":       play.Server.URL,
 		"ANDROID_PACKAGE_NAME":             "com.arunika",
+		"ADMIN_DEFAULT_PASSWORD":           "default-pass-for-tests",
 		"MEDIA_LOCAL_DIR":                  mediaDir,
 		"MEDIA_UPLOADS_ENABLED":            "true",
 		"GOOGLE_WEB_CLIENT_ID":             fixtures.FakeGoogleAudience,

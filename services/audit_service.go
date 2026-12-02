@@ -12,16 +12,18 @@ import (
 
 // Audit actions.
 const (
-	AuditDraftSave  = "draft.save"
-	AuditPublish    = "publish"
-	AuditRollback   = "rollback"
-	AuditHide       = "hide"
-	AuditUnhide     = "unhide"
-	AuditSetFree    = "set_free"
-	AuditUnsetFree  = "unset_free"
-	AuditReorder    = "reorder"
-	AuditUpload     = "upload"
-	AuditRoleChange = "role.change"
+	AuditDraftSave   = "draft.save"
+	AuditPublish     = "publish"
+	AuditRollback    = "rollback"
+	AuditHide        = "hide"
+	AuditUnhide      = "unhide"
+	AuditSetFree     = "set_free"
+	AuditUnsetFree   = "unset_free"
+	AuditReorder     = "reorder"
+	AuditUpload      = "upload"
+	AuditRoleChange  = "role.change"
+	AuditAdminCreate = "admin.create"
+	AuditAdminRemove = "admin.remove"
 )
 
 // draftSaveCoalesceWindow merges an admin's back-to-back autosaves of one
