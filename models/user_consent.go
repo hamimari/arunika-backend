@@ -12,6 +12,10 @@ const (
 	ConsentDocTerms    = "TERMS"
 	ConsentDocPrivacy  = "PRIVACY"
 	ConsentDocParental = "PARENTAL"
+	// ConsentDocTanyaAlam is accepted the first time a subscriber opens Tanya
+	// Alam. It is deliberately not part of services.CurrentConsentVersions, so
+	// it never asks existing users to consent again.
+	ConsentDocTanyaAlam = "TANYA_ALAM"
 )
 
 // UserConsent is one acceptance of one document version. Rows are only ever

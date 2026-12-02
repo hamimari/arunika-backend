@@ -25,7 +25,6 @@ type ServiceRegistry struct {
 	DongengService         *services.DongengService
 	TracingService         *services.TracingService
 	CountingService        *services.CountingService
-	BadgeService           *services.BadgeService
 	PaymentService         *services.PaymentService
 	NotificationService    *services.NotificationService
 	GrowthService          *services.GrowthService
@@ -81,7 +80,6 @@ func NewServiceRegistry(db *gorm.DB, redis *redis.Client) *ServiceRegistry {
 		DongengService:         services.NewDongengService(db, productSvc, entitlementSvc).WithStrikePricing(strikeSvc),
 		TracingService:         services.NewTracingService(db),
 		CountingService:        services.NewCountingService(db),
-		BadgeService:           services.NewBadgeService(db),
 		PaymentService:         services.NewPaymentService(db, entitlementSvc).WithNotifications(notificationSvc),
 		NotificationService:    notificationSvc,
 		GrowthService:          services.NewGrowthService(db),

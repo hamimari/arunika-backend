@@ -51,7 +51,7 @@ func TestTracingGetItems_WithTypeFilter(t *testing.T) {
 
 // ─── SaveProgress ────────────────────────────────────────────────────────────
 
-func TestTracingSaveProgress_Pass_AwardsBadge(t *testing.T) {
+func TestTracingSaveProgress_Pass_Stores(t *testing.T) {
 	db, mock := setupMockDB(t)
 	svc := NewTracingService(db)
 
@@ -65,20 +65,6 @@ func TestTracingSaveProgress_Pass_AwardsBadge(t *testing.T) {
 	// INSERT tracing_progress — GORM columns: user_id, child_id, item_id, score, passed, created_at
 	mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO "tracing_progress"`)).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
-
-	// Badge check: COUNT passed tracing progress
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT count(*) FROM "tracing_progress" WHERE user_id = $1 AND passed = true`)).
-		WithArgs(userID).
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
-
-	// Load badges for feature = tracing (returns empty → no award)
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "badges" WHERE feature = $1`)).
-		WithArgs("tracing").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "feature", "level", "threshold"}))
-
-	// All-rounder check: tracing beginner count = 0 → short-circuit
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT count(*)`)).
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 
 	mock.ExpectCommit()
 
@@ -94,7 +80,7 @@ func TestTracingSaveProgress_Pass_AwardsBadge(t *testing.T) {
 	assert.True(t, progress.Passed)
 }
 
-func TestTracingSaveProgress_Fail_NoBadgeCheck(t *testing.T) {
+func TestTracingSaveProgress_Fail_Stores(t *testing.T) {
 	db, mock := setupMockDB(t)
 	svc := NewTracingService(db)
 

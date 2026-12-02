@@ -241,54 +241,6 @@ func (s *AdminContentService) ToggleCountingQuestionVisibility(id string, hidden
 	return s.db.Model(&models.CountingQuestion{}).Where("id = ?", id).Update("hidden", hidden).Error
 }
 
-// ─── Badges ───────────────────────────────────────────────────────────────────
-
-func (s *AdminContentService) ListBadges(search string, page, perPage int) ([]models.Badge, int64, error) {
-	var items []models.Badge
-	var total int64
-	q := s.db.Model(&models.Badge{})
-	if search != "" {
-		q = q.Where("feature ILIKE ? OR level ILIKE ?", "%"+search+"%", "%"+search+"%")
-	}
-	q.Count(&total)
-	err := q.Limit(perPage).Offset((page - 1) * perPage).Find(&items).Error
-	return items, total, err
-}
-
-func (s *AdminContentService) GetBadge(id string) (*models.Badge, error) {
-	var item models.Badge
-	err := s.db.Where("id = ?", id).First(&item).Error
-	return &item, err
-}
-
-func (s *AdminContentService) CreateBadge(input models.Badge) (*models.Badge, error) {
-	if err := s.db.Create(&input).Error; err != nil {
-		return nil, err
-	}
-	return &input, nil
-}
-
-func (s *AdminContentService) UpdateBadge(id string, input models.Badge) (*models.Badge, error) {
-	var item models.Badge
-	if err := s.db.Where("id = ?", id).First(&item).Error; err != nil {
-		return nil, errors.New("not found")
-	}
-	if err := s.db.Model(&item).Select(
-		"feature", "level", "threshold",
-	).Updates(input).Error; err != nil {
-		return nil, err
-	}
-	return &item, nil
-}
-
-func (s *AdminContentService) DeleteBadge(id string) error {
-	return s.db.Where("id = ?", id).Delete(&models.Badge{}).Error
-}
-
-func (s *AdminContentService) ToggleBadgeVisibility(id string, hidden bool) error {
-	return s.db.Model(&models.Badge{}).Where("id = ?", id).Update("hidden", hidden).Error
-}
-
 // ─── Categories ───────────────────────────────────────────────────────────────
 
 func (s *AdminContentService) ListCategories(search string, page, perPage int) ([]models.Categories, int64, error) {

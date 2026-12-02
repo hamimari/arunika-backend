@@ -1294,115 +1294,6 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
-  /admin/content/badges:
-    get:
-      tags: [admin]
-      summary: Get content badges
-      operationId: getadmin_content_badges
-      security: [{ adminAuth: [] }]
-      responses:
-        "2XX":
-          description: Success
-          content:
-            application/json:
-              schema: { type: object }
-        "4XX":
-          description: Client error
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-    post:
-      tags: [admin]
-      summary: Create content badges
-      operationId: postadmin_content_badges
-      security: [{ adminAuth: [] }]
-      responses:
-        "2XX":
-          description: Success
-          content:
-            application/json:
-              schema: { type: object }
-        "4XX":
-          description: Client error
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-  /admin/content/badges/{id}:
-    parameters:
-      - name: id
-        in: path
-        required: true
-        schema: { type: string }
-    delete:
-      tags: [admin]
-      summary: Delete content badges
-      operationId: deleteadmin_content_badges_id
-      security: [{ adminAuth: [] }]
-      responses:
-        "2XX":
-          description: Success
-          content:
-            application/json:
-              schema: { type: object }
-        "4XX":
-          description: Client error
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-    get:
-      tags: [admin]
-      summary: Get content badges
-      operationId: getadmin_content_badges_id
-      security: [{ adminAuth: [] }]
-      responses:
-        "2XX":
-          description: Success
-          content:
-            application/json:
-              schema: { type: object }
-        "4XX":
-          description: Client error
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-    put:
-      tags: [admin]
-      summary: Update content badges
-      operationId: putadmin_content_badges_id
-      security: [{ adminAuth: [] }]
-      responses:
-        "2XX":
-          description: Success
-          content:
-            application/json:
-              schema: { type: object }
-        "4XX":
-          description: Client error
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-  /admin/content/badges/{id}/visibility:
-    parameters:
-      - name: id
-        in: path
-        required: true
-        schema: { type: string }
-    patch:
-      tags: [admin]
-      summary: Update badges visibility
-      operationId: patchadmin_content_badges_id_visibility
-      security: [{ adminAuth: [] }]
-      responses:
-        "2XX":
-          description: Success
-          content:
-            application/json:
-              schema: { type: object }
-        "4XX":
-          description: Client error
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
   /admin/content/banners:
     get:
       tags: [admin]
@@ -3078,23 +2969,6 @@ paths:
       summary: Get auth verify-email
       operationId: getauth_verify_email
       security: []
-      responses:
-        "2XX":
-          description: Success
-          content:
-            application/json:
-              schema: { type: object }
-        "4XX":
-          description: Client error
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-  /badges:
-    get:
-      tags: [misc]
-      summary: Get badges
-      operationId: getbadges
-      security: [{ bearerAuth: [] }]
       responses:
         "2XX":
           description: Success

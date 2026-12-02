@@ -38,7 +38,7 @@ type SaveTracingProgressRequest struct {
 	ChildID uuid.UUID `json:"child_id" binding:"required"`
 }
 
-// SaveProgress stores a tracing attempt and awards badges in the same transaction.
+// SaveProgress stores a tracing attempt.
 func (s *TracingService) SaveProgress(userID uuid.UUID, req SaveTracingProgressRequest) (*models.TracingProgress, error) {
 	progress := models.TracingProgress{
 		UserID:  userID,
@@ -51,12 +51,6 @@ func (s *TracingService) SaveProgress(userID uuid.UUID, req SaveTracingProgressR
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&progress).Error; err != nil {
 			return fmt.Errorf("create tracing progress: %w", err)
-		}
-		if req.Passed {
-			badgeSvc := NewBadgeService(tx)
-			if err := badgeSvc.CheckAndAward(userID, "tracing"); err != nil {
-				slog.Warn("badge check failed for tracing", "user_id", userID, "error", err)
-			}
 		}
 		return nil
 	})

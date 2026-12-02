@@ -178,10 +178,6 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		counting.POST("/progress", middlewares.SubscriptionMiddleware(reg.DB), countingHandler.SaveProgress)
 	}
 
-	// ── Badges ───────────────────────────────────────────────────────────────
-	badgeHandler := handlers.NewBadgeHandler(reg.BadgeService)
-	r.GET("/badges", middlewares.JWTAuthMiddleware(rdb), badgeHandler.GetBadges)
-
 	// ── Payment ──────────────────────────────────────────────────────────────
 	paymentHandler := handlers.NewPaymentHandler(reg.PaymentService, reg.NotificationService, reg.PremiumPackService, reg.UserService, reg.ProductService, reg.FeatureFlagService)
 	r.POST("/payment/webhook", paymentHandler.Webhook) // no JWT — called by Midtrans
@@ -468,14 +464,6 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		admin.PUT("/content/counting-questions/:id", adminContentHandler.UpdateCountingQuestion)
 		admin.DELETE("/content/counting-questions/:id", adminContentHandler.DeleteCountingQuestion)
 		admin.PATCH("/content/counting-questions/:id/visibility", adminContentHandler.ToggleCountingQuestionVisibility)
-
-		// Content — Badges
-		admin.GET("/content/badges", adminContentHandler.ListBadges)
-		admin.POST("/content/badges", adminContentHandler.CreateBadge)
-		admin.GET("/content/badges/:id", adminContentHandler.GetBadge)
-		admin.PUT("/content/badges/:id", adminContentHandler.UpdateBadge)
-		admin.DELETE("/content/badges/:id", adminContentHandler.DeleteBadge)
-		admin.PATCH("/content/badges/:id/visibility", adminContentHandler.ToggleBadgeVisibility)
 
 		// Content — Categories
 		admin.GET("/content/categories", adminContentHandler.ListCategories)

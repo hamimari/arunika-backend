@@ -1,28 +1,34 @@
 package models
 
 import (
-	"github.com/google/uuid"
 	"time"
+
+	"github.com/google/uuid"
 )
 
+// Badge is a reward definition. Its rule is a typed JSON object evaluated by
+// services.BadgeService; see services.ParseBadgeRule for the known types.
 type Badge struct {
-	ID        uuid.UUID `gorm:"type:uuid;default:uuid_generate_v4();primaryKey" json:"id"`
-	Feature   string    `gorm:"column:feature;not null"                         json:"feature"`
-	Level     string    `gorm:"column:level;not null"                           json:"level"`
-	Threshold int       `gorm:"column:threshold;not null"                       json:"threshold"`
-	Hidden    bool      `gorm:"column:hidden;default:false"                     json:"hidden"`
-	IsDeleted bool      `gorm:"column:is_deleted;default:false"                 json:"-"`
-	UpdatedAt time.Time `gorm:"column:updated_at;autoUpdateTime"                json:"updated_at"`
+	ID          uuid.UUID `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
+	Code        string    `gorm:"not null;uniqueIndex"                           json:"code"`
+	Feature     string    `gorm:"not null"                                       json:"feature"`
+	Title       string    `gorm:"not null"                                       json:"title"`
+	Description string    `gorm:"not null;default:''"                            json:"description"`
+	ImageURL    string    `gorm:"not null;default:''"                            json:"image_url"`
+	Rule        JSONB     `gorm:"type:jsonb;not null"                            json:"rule"`
+	Sort        int       `gorm:"not null;default:0"                             json:"sort"`
+	Active      bool      `gorm:"not null;default:true"                          json:"active"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 func (Badge) TableName() string { return "badges" }
 
-type UserBadge struct {
-	ID       uuid.UUID `gorm:"type:uuid;default:uuid_generate_v4();primaryKey" json:"id"`
-	UserID   uuid.UUID `gorm:"column:user_id;not null"                         json:"user_id"`
-	BadgeID  uuid.UUID `gorm:"column:badge_id;not null"                        json:"badge_id"`
-	EarnedAt time.Time `gorm:"column:earned_at"                                json:"earned_at"`
-	Badge    Badge     `gorm:"foreignKey:BadgeID"                              json:"badge,omitempty"`
+// ChildBadge records a badge a child earned, once.
+type ChildBadge struct {
+	ChildID  uuid.UUID `gorm:"type:uuid;primaryKey" json:"child_id"`
+	BadgeID  uuid.UUID `gorm:"type:uuid;primaryKey" json:"badge_id"`
+	EarnedAt time.Time `gorm:"not null;autoCreateTime" json:"earned_at"`
 }
 
-func (UserBadge) TableName() string { return "user_badges" }
+func (ChildBadge) TableName() string { return "child_badges" }

@@ -88,9 +88,6 @@ func TestRoutes_AdminEndpointsRegistered(t *testing.T) {
 		// Content — Counting Questions
 		{http.MethodGet, "/admin/content/counting-questions"},
 		{http.MethodPost, "/admin/content/counting-questions"},
-		// Content — Badges
-		{http.MethodGet, "/admin/content/badges"},
-		{http.MethodPost, "/admin/content/badges"},
 		// Content — Categories
 		{http.MethodGet, "/admin/content/categories"},
 		{http.MethodPost, "/admin/content/categories"},

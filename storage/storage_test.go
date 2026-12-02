@@ -2,9 +2,12 @@ package storage
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -71,4 +74,92 @@ func TestMustNewPanicsOnBadConfig(t *testing.T) {
 	assert.Panics(t, func() { MustNew(Config{Driver: "ftp"}) })
 	r2 := MustNew(r2Config())
 	assert.Equal(t, "https://media.haloarunika.com/huruf/x.png", r2.URL("huruf/x.png"))
+}
+
+func TestLocalObjectStore(t *testing.T) {
+	ctx := context.Background()
+	l := &Local{Dir: t.TempDir(), BaseURL: "/media/"}
+
+	require.NoError(t, l.Put(ctx, "nature/tmp/a.jpg", "image/jpeg", []byte("abc")))
+	got, err := l.Get(ctx, "nature/tmp/a.jpg")
+	require.NoError(t, err)
+	assert.Equal(t, "abc", string(got))
+
+	require.NoError(t, l.Copy(ctx, "nature/tmp/a.jpg", "nature/keep/a.jpg"))
+	got, err = l.Get(ctx, "nature/keep/a.jpg")
+	require.NoError(t, err)
+	assert.Equal(t, "abc", string(got))
+
+	require.NoError(t, l.Delete(ctx, "nature/tmp/a.jpg"))
+	_, err = l.Get(ctx, "nature/tmp/a.jpg")
+	assert.ErrorIs(t, err, os.ErrNotExist)
+	assert.NoError(t, l.Delete(ctx, "nature/tmp/a.jpg"), "deleting a missing object is fine")
+
+	_, err = l.PresignPut(ctx, "nature/tmp/a.jpg", "image/jpeg", time.Minute)
+	assert.ErrorIs(t, err, ErrPresignUnsupported)
+}
+
+func TestLocalRejectsKeysThatEscapeTheRoot(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	l := &Local{Dir: filepath.Join(dir, "media"), BaseURL: "/media/"}
+	for _, key := range []string{"../x.jpg", "a/../../x.jpg", "/etc/passwd", "a//b", "", ".", `a\b`} {
+		assert.ErrorIs(t, l.Put(ctx, key, "", []byte("x")), ErrInvalidKey, key)
+		_, err := l.Get(ctx, key)
+		assert.ErrorIs(t, err, ErrInvalidKey, key)
+		assert.ErrorIs(t, l.Delete(ctx, key), ErrInvalidKey, key)
+	}
+	_, err := os.Stat(filepath.Join(dir, "x.jpg"))
+	assert.True(t, os.IsNotExist(err))
+}
+
+func TestLocalGetRefusesHugeObjects(t *testing.T) {
+	ctx := context.Background()
+	l := &Local{Dir: t.TempDir(), BaseURL: "/media/"}
+	require.NoError(t, l.Put(ctx, "big.bin", "", make([]byte, maxObjectBytes+1)))
+	_, err := l.Get(ctx, "big.bin")
+	assert.ErrorIs(t, err, ErrObjectTooLarge)
+}
+
+func TestR2ObjectStore(t *testing.T) {
+	ctx := context.Background()
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.Method+" "+r.URL.Path+" "+r.Header.Get("X-Amz-Copy-Source"))
+		if r.Method == http.MethodGet {
+			_, _ = w.Write([]byte("photo-bytes"))
+			return
+		}
+		if r.Method == http.MethodPut && r.Header.Get("X-Amz-Copy-Source") != "" {
+			w.Header().Set("Content-Type", "application/xml")
+			_, _ = w.Write([]byte(`<CopyObjectResult><ETag>"x"</ETag></CopyObjectResult>`))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	c := r2Config()
+	c.S3Endpoint = srv.URL
+	store, err := New(c)
+	require.NoError(t, err)
+
+	u, err := store.PresignPut(ctx, "nature/tmp/p.jpg", "image/jpeg", 10*time.Minute)
+	require.NoError(t, err)
+	assert.Contains(t, u, "/media/nature/tmp/p.jpg")
+	assert.Contains(t, u, "X-Amz-Expires=600")
+	assert.Contains(t, u, "X-Amz-Signature=")
+
+	got, err := store.Get(ctx, "nature/tmp/p.jpg")
+	require.NoError(t, err)
+	assert.Equal(t, "photo-bytes", string(got))
+
+	require.NoError(t, store.Copy(ctx, "nature/tmp/p.jpg", "nature/keep/p.jpg"))
+	require.NoError(t, store.Delete(ctx, "nature/tmp/p.jpg"))
+	assert.Contains(t, seen, "PUT /media/nature/keep/p.jpg media/nature/tmp/p.jpg")
+	assert.Contains(t, seen, "DELETE /media/nature/tmp/p.jpg ")
+
+	_, err = store.PresignPut(ctx, "../x", "image/jpeg", time.Minute)
+	assert.ErrorIs(t, err, ErrInvalidKey)
+	assert.ErrorIs(t, store.Delete(ctx, "/x"), ErrInvalidKey)
 }

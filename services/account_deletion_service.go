@@ -65,7 +65,6 @@ func (s *AccountDeletionService) DeleteAccount(userID uuid.UUID) error {
 			table interface{}
 			col   string
 		}{
-			{&models.UserBadge{}, "user_id"},
 			{&models.TracingProgress{}, "user_id"},
 			{&models.CountingProgress{}, "user_id"},
 			{&models.DongengPlayHistory{}, "user_id"},
