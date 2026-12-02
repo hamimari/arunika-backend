@@ -32,13 +32,16 @@ import (
 const (
 	dbUser = "arunika_test"
 	dbPass = "arunika_test"
-	// templateDB holds the migrated schema. Each test clones from it with
-	// CREATE DATABASE ... TEMPLATE, which is a file copy inside PostgreSQL and
-	// takes milliseconds — far cheaper than re-running 54 migrations per test.
-	templateDB = "arunika_template"
 )
 
 var (
+	// templateDB holds the migrated schema. Each test clones from it with
+	// CREATE DATABASE ... TEMPLATE, which is a file copy inside PostgreSQL and
+	// takes milliseconds — far cheaper than re-running 54 migrations per test.
+	// Against an external server (TEST_POSTGRES_DSN) it is named per process,
+	// because test packages run in parallel on the same server.
+	templateDB = "arunika_template"
+
 	container  *postgres.PostgresContainer
 	adminDSN   string
 	startOnce  sync.Once
@@ -64,6 +67,18 @@ func StartPostgres(ctx context.Context) error {
 }
 
 func start(ctx context.Context) error {
+	// TEST_POSTGRES_DSN points the suite at an existing PostgreSQL server (a
+	// superuser-ish role that can create databases) instead of starting a
+	// container, for machines without Docker. Any template database left by a
+	// previous run is dropped first.
+	if dsn := os.Getenv("TEST_POSTGRES_DSN"); dsn != "" {
+		adminDSN = dsn
+		templateDB = fmt.Sprintf("arunika_template_%d", os.Getpid())
+		if err := dropTemplate(ctx); err != nil {
+			return err
+		}
+		return buildTemplate(ctx)
+	}
 	c, err := postgres.Run(ctx,
 		"postgres:15-alpine",
 		postgres.WithDatabase("postgres"),
@@ -87,6 +102,22 @@ func start(ctx context.Context) error {
 	adminDSN = dsn
 
 	return buildTemplate(ctx)
+}
+
+// dropTemplate removes the template database from an earlier run, if any.
+func dropTemplate(ctx context.Context) error {
+	admin, err := sql.Open("pgx", adminDSN)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = admin.Close() }()
+	if _, err := admin.ExecContext(ctx, `UPDATE pg_database SET datistemplate = false WHERE datname = $1`, templateDB); err != nil {
+		return fmt.Errorf("unmark template: %w", err)
+	}
+	if _, err := admin.ExecContext(ctx, `DROP DATABASE IF EXISTS `+templateDB); err != nil {
+		return fmt.Errorf("drop template: %w", err)
+	}
+	return nil
 }
 
 // buildTemplate creates the template database and applies every versioned
@@ -316,6 +347,10 @@ func newEmptyDatabase(t *testing.T) string {
 func Terminate(ctx context.Context) {
 	if container != nil {
 		_ = container.Terminate(ctx)
+		return
+	}
+	if os.Getenv("TEST_POSTGRES_DSN") != "" {
+		_ = dropTemplate(ctx) // leave nothing behind on a shared server
 	}
 }
 

@@ -10,10 +10,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
@@ -29,6 +31,50 @@ const (
 type Store interface {
 	Put(ctx context.Context, key, contentType string, data []byte) error
 	URL(key string) string
+}
+
+// ObjectStore is a Store that can also hold private, short-lived objects: the
+// photos Tanya Alam receives. They are read back by the server, never served
+// publicly, and deleted within 24 hours.
+type ObjectStore interface {
+	Store
+	// PresignPut returns a URL the client can PUT the object to, valid for
+	// ttl. A driver that cannot presign returns ErrPresignUnsupported; the
+	// caller then receives the upload through the API instead.
+	PresignPut(ctx context.Context, key, contentType string, ttl time.Duration) (string, error)
+	// Get reads an object, refusing one larger than maxObjectBytes.
+	Get(ctx context.Context, key string) ([]byte, error)
+	// Delete removes an object; a missing object is not an error.
+	Delete(ctx context.Context, key string) error
+	// Copy duplicates src to dst.
+	Copy(ctx context.Context, src, dst string) error
+}
+
+// ErrPresignUnsupported is returned by drivers without presigned uploads.
+var ErrPresignUnsupported = errors.New("storage: presigned upload not supported by this driver")
+
+// ErrInvalidKey is returned for a key that could escape the storage root.
+var ErrInvalidKey = errors.New("storage: invalid object key")
+
+// ErrObjectTooLarge is returned by Get for an object over maxObjectBytes.
+var ErrObjectTooLarge = errors.New("storage: object too large")
+
+// maxObjectBytes bounds Get: a photo is at most a few hundred KB after the app
+// resizes it, so anything near this is not a photo.
+const maxObjectBytes = 12 << 20
+
+// validKey accepts keys like "nature/tmp/<uuid>.jpg" and rejects anything that
+// is absolute or climbs out with "..".
+func validKey(key string) error {
+	if key == "" || strings.HasPrefix(key, "/") || strings.Contains(key, "\\") || strings.ContainsRune(key, 0) {
+		return ErrInvalidKey
+	}
+	for _, part := range strings.Split(key, "/") {
+		if part == ".." || part == "." || part == "" {
+			return ErrInvalidKey
+		}
+	}
+	return nil
 }
 
 // Config is the MEDIA_* environment.
@@ -121,7 +167,7 @@ func (c Config) Validate() error {
 }
 
 // New builds the configured store.
-func New(c Config) (Store, error) {
+func New(c Config) (ObjectStore, error) {
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
@@ -139,7 +185,7 @@ func New(c Config) (Store, error) {
 
 // MustNew is New for startup wiring, where a bad configuration is fatal
 // (main.go validates the environment before this runs).
-func MustNew(c Config) Store {
+func MustNew(c Config) ObjectStore {
 	s, err := New(c)
 	if err != nil {
 		panic("media storage: " + err.Error())
@@ -154,7 +200,10 @@ type Local struct {
 }
 
 func (l *Local) Put(_ context.Context, key, _ string, data []byte) error {
-	path := filepath.Join(l.Dir, filepath.FromSlash(key))
+	path, err := l.path(key)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -163,11 +212,116 @@ func (l *Local) Put(_ context.Context, key, _ string, data []byte) error {
 
 func (l *Local) URL(key string) string { return l.BaseURL + key }
 
+func (l *Local) path(key string) (string, error) {
+	if err := validKey(key); err != nil {
+		return "", err
+	}
+	return filepath.Join(l.Dir, filepath.FromSlash(key)), nil
+}
+
+func (l *Local) PresignPut(context.Context, string, string, time.Duration) (string, error) {
+	return "", ErrPresignUnsupported
+}
+
+func (l *Local) Get(_ context.Context, key string) ([]byte, error) {
+	path, err := l.path(key)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return readCapped(f)
+}
+
+func (l *Local) Delete(_ context.Context, key string) error {
+	path, err := l.path(key)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func (l *Local) Copy(ctx context.Context, src, dst string) error {
+	data, err := l.Get(ctx, src)
+	if err != nil {
+		return err
+	}
+	return l.Put(ctx, dst, "", data)
+}
+
+// readCapped reads at most maxObjectBytes and fails on anything longer.
+func readCapped(r io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, maxObjectBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxObjectBytes {
+		return nil, ErrObjectTooLarge
+	}
+	return data, nil
+}
+
 // R2 writes objects to an S3-compatible bucket.
 type R2 struct {
 	client  *s3.Client
 	bucket  string
 	baseURL string
+}
+
+func (r *R2) PresignPut(ctx context.Context, key, contentType string, ttl time.Duration) (string, error) {
+	if err := validKey(key); err != nil {
+		return "", err
+	}
+	req, err := s3.NewPresignClient(r.client).PresignPutObject(ctx, &s3.PutObjectInput{
+		Bucket:      aws.String(r.bucket),
+		Key:         aws.String(key),
+		ContentType: aws.String(contentType),
+	}, s3.WithPresignExpires(ttl))
+	if err != nil {
+		return "", err
+	}
+	return req.URL, nil
+}
+
+func (r *R2) Get(ctx context.Context, key string) ([]byte, error) {
+	if err := validKey(key); err != nil {
+		return nil, err
+	}
+	out, err := r.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(r.bucket), Key: aws.String(key)})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = out.Body.Close() }()
+	return readCapped(out.Body)
+}
+
+func (r *R2) Delete(ctx context.Context, key string) error {
+	if err := validKey(key); err != nil {
+		return err
+	}
+	_, err := r.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(r.bucket), Key: aws.String(key)})
+	return err
+}
+
+func (r *R2) Copy(ctx context.Context, src, dst string) error {
+	if err := validKey(src); err != nil {
+		return err
+	}
+	if err := validKey(dst); err != nil {
+		return err
+	}
+	_, err := r.client.CopyObject(ctx, &s3.CopyObjectInput{
+		Bucket:     aws.String(r.bucket),
+		Key:        aws.String(dst),
+		CopySource: aws.String(r.bucket + "/" + src),
+	})
+	return err
 }
 
 func (r *R2) Put(ctx context.Context, key, contentType string, data []byte) error {

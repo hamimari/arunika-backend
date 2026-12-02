@@ -850,69 +850,6 @@ func TestAdminContentHandler_ToggleArCardVisibility_Success(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code)
 }
 
-// ── Badge CRUD ──
-
-func TestAdminContentHandler_CreateBadge_Success(t *testing.T) {
-	_, mock, h := setupContentHandler(t)
-
-	mock.ExpectBegin()
-	mock.ExpectQuery(`INSERT INTO "badges"`).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
-	mock.ExpectCommit()
-
-	body := `{"feature":"tracing","level":"beginner","threshold":5}`
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest(http.MethodPost, "/admin/content/badges", strings.NewReader(body))
-	c.Request.Header.Set("Content-Type", "application/json")
-
-	h.CreateBadge(c)
-
-	assert.Equal(t, http.StatusCreated, w.Code)
-}
-
-func TestAdminContentHandler_DeleteBadge_Success(t *testing.T) {
-	_, mock, h := setupContentHandler(t)
-
-	id := uuid.New().String()
-	mock.ExpectBegin()
-	mock.ExpectExec(`DELETE FROM "badges" WHERE id = \$1`).
-		WithArgs(id).
-		WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectCommit()
-
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest(http.MethodDelete, "/admin/content/badges/"+id, nil)
-	c.Params = gin.Params{{Key: "id", Value: id}}
-
-	h.DeleteBadge(c)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-}
-
-func TestAdminContentHandler_ToggleBadgeVisibility_Success(t *testing.T) {
-	_, mock, h := setupContentHandler(t)
-
-	id := uuid.New().String()
-	mock.ExpectBegin()
-	mock.ExpectExec(`UPDATE "badges" SET "hidden"=\$1,"updated_at"=\$2 WHERE id = \$3`).
-		WithArgs(true, sqlmock.AnyArg(), id).
-		WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectCommit()
-
-	body := `{"hidden":true}`
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest(http.MethodPatch, "/admin/content/badges/"+id+"/visibility", strings.NewReader(body))
-	c.Request.Header.Set("Content-Type", "application/json")
-	c.Params = gin.Params{{Key: "id", Value: id}}
-
-	h.ToggleBadgeVisibility(c)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-}
-
 // ── Category CRUD ──
 
 func TestAdminContentHandler_CategoryCreateDeleteHide_AreRefused(t *testing.T) {

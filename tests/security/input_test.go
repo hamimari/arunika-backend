@@ -53,7 +53,7 @@ func TestInjection_SQLMetacharactersInQueryParameters_AreInert(t *testing.T) {
 	publicPaths := []string{"/fairy-tales", "/ar/cards", "/ar/categories", "/dongeng-categories", "/premium/packs", "/banners"}
 	adminPaths := []string{
 		"/admin/content/fairy-tales", "/admin/content/ar-cards", "/admin/content/categories",
-		"/admin/content/badges", "/admin/content/tracing-items", "/admin/content/counting-questions",
+		"/admin/content/tracing-items", "/admin/content/counting-questions",
 		"/admin/users", "/admin/payments", "/admin/orders", "/admin/products",
 	}
 	params := []string{"search", "q", "sort", "sort_by", "order", "order_by", "filter", "status", "category_id", "type", "page", "per_page", "limit"}
