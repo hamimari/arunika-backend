@@ -1,12 +1,6 @@
 package main
 
 import (
-	"arunika_backend/config"
-	"arunika_backend/models"
-	"arunika_backend/registry"
-	"arunika_backend/routes"
-	"arunika_backend/services"
-	"arunika_backend/storage"
 	"context"
 	"errors"
 	"log"
@@ -18,6 +12,12 @@ import (
 	"syscall"
 	"time"
 
+	"arunika_backend/config"
+	"arunika_backend/models"
+	"arunika_backend/registry"
+	"arunika_backend/routes"
+	"arunika_backend/services"
+	"arunika_backend/storage"
 	"github.com/joho/godotenv"
 )
 
@@ -50,6 +50,7 @@ func main() {
 	startPlayPriceCheck(svcRegistry.PlayPriceSyncService)
 	startGrowthPurge(svcRegistry.GrowthService)
 	startAuthEventPrune(svcRegistry.AuthEventService)
+	startNatureMaintenance(svcRegistry.NatureService)
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -275,4 +276,44 @@ func validateEnv() {
 	if len(os.Getenv("JWT_SECRET")) < 32 {
 		log.Println("WARNING: JWT_SECRET should be at least 32 characters for adequate security")
 	}
+}
+
+func startNatureMaintenance(ns *services.NatureService) {
+	go func() {
+		photos := time.NewTicker(15 * time.Minute)
+		daily := time.NewTicker(24 * time.Hour)
+		defer photos.Stop()
+		defer daily.Stop()
+		runPhotos := func() {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			if n, err := ns.PurgeExpiredPhotos(ctx); err != nil {
+				slog.Error("nature photo purge failed", "error", err)
+			} else if n > 0 {
+				slog.Info("nature photos purged", "count", n)
+			}
+		}
+		runDaily := func() {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			if n, err := ns.ReduceOldCandidates(); err != nil {
+				slog.Error("nature candidate reduction failed", "error", err)
+			} else if n > 0 {
+				slog.Info("nature candidates reduced", "count", n)
+			}
+			if _, err := ns.CostAlert(ctx, services.SendGenericEmail); err != nil {
+				slog.Error("nature cost alert failed", "error", err)
+			}
+		}
+		runPhotos()
+		runDaily()
+		for {
+			select {
+			case <-photos.C:
+				runPhotos()
+			case <-daily.C:
+				runDaily()
+			}
+		}
+	}()
 }

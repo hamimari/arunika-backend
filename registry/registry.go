@@ -1,10 +1,12 @@
 package registry
 
 import (
+	"context"
 	"log/slog"
 	"os"
 	"strings"
 
+	"arunika_backend/nature"
 	"arunika_backend/services"
 	"arunika_backend/storage"
 	"github.com/redis/go-redis/v9"
@@ -50,6 +52,7 @@ type ServiceRegistry struct {
 	GoogleAuthService      *services.GoogleAuthService
 	LoginMethodsService    *services.LoginMethodsService
 	AuthEventService       *services.AuthEventService
+	NatureService          *services.NatureService
 	// MediaLocalDir is set when media are stored on local disk (dev, e2e)
 	// and served by the API under /media.
 	MediaLocalDir string
@@ -82,6 +85,7 @@ func NewServiceRegistry(db *gorm.DB, redis *redis.Client) *ServiceRegistry {
 	identityStore := services.NewIdentityStore(db)
 	authMailer := services.NewAuthMailer()
 	googleVerifier := googleVerifierFromEnv()
+	natureSvc := newNatureService(db, redis, entitlementSvc, store)
 	return &ServiceRegistry{
 		DB:                     db,
 		AuthService:            authSvc,
@@ -118,6 +122,7 @@ func NewServiceRegistry(db *gorm.DB, redis *redis.Client) *ServiceRegistry {
 		HurufAdminService:      services.NewHurufAdminService(db, assetSvc, auditSvc),
 		AngkaService:           services.NewAngkaService(db, assetSvc, entitlementSvc),
 		AngkaAdminService:      services.NewAngkaAdminService(db, assetSvc, auditSvc),
+		NatureService:          natureSvc,
 		MediaLocalDir:          mediaDir,
 		MediaUploadsEnabled:    os.Getenv("MEDIA_UPLOADS_ENABLED") == "true",
 		GoogleAuthService: services.NewGoogleAuthService(googleVerifier, identityStore, authSvc,
@@ -140,4 +145,32 @@ func googleVerifierFromEnv() services.GoogleTokenVerifier {
 		return nil
 	}
 	return services.NewGoogleTokenVerifier(clientID, os.Getenv("GOOGLE_CERTS_URL"))
+}
+
+func newNatureService(db *gorm.DB, rdb *redis.Client, entitlements *services.EntitlementService, store storage.ObjectStore) *services.NatureService {
+	var counters services.NatureCounters = services.NewMemNatureCounters()
+	if rdb != nil {
+		counters = services.NewRedisNatureCounters(rdb)
+	}
+	lib := &nature.DBStore{DB: db}
+	providers := map[string]nature.Provider{}
+	if key := os.Getenv("PLANTNET_API_KEY"); key != "" {
+		providers[nature.ProviderPlantNet] = &nature.PlantNet{
+			APIKey: key,
+			Plan: func() string {
+				set, err := lib.LoadSettings(context.Background())
+				if err != nil {
+					return "free"
+				}
+				return set.PlantNetPlan
+			},
+			Guard: 450,
+		}
+	}
+	svc := services.NewNatureService(db, services.NewTanyaAlamAccess(db, entitlements), entitlements, store,
+		services.NewBadgeService(db), counters, providers)
+	if pn, ok := providers[nature.ProviderPlantNet].(*nature.PlantNet); ok {
+		pn.Counter = svc.DayCounter()
+	}
+	return svc
 }

@@ -311,3 +311,75 @@ func (e *Engine) options(ctx context.Context, matches []Match) ([]Option, error)
 	}
 	return out, nil
 }
+
+// ErrSpeciesNotLive is returned by AnswerFor for a species that is missing,
+// still a draft, or has no current version.
+var ErrSpeciesNotLive = errors.New("species is not live")
+
+// FaceDetector is the optional server-side face check (settings
+// require_server_face_check). No implementation ships yet; the on-device check
+// is the guard until one is configured.
+type FaceDetector interface {
+	HasFace(ctx context.Context, img Image) (bool, error)
+}
+
+// AnswerFor assembles the curated answer for one live species the child chose
+// on the pick screen. The safety is still the strictest of the species and its
+// look-alikes. The caller must not let it fall below the level of the answer
+// the child was shown first.
+func (e *Engine) AnswerFor(ctx context.Context, id uuid.UUID, ageYears int) (*Answer, error) {
+	sp, err := e.Library.ByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if sp == nil || !sp.Live {
+		return nil, ErrSpeciesNotLive
+	}
+	v, err := e.Content.CurrentVersion(ctx, sp.ID)
+	if err != nil {
+		return nil, err
+	}
+	if v == nil {
+		return nil, ErrSpeciesNotLive
+	}
+	f, err := e.speciesFactor(ctx, sp, "chosen species")
+	if err != nil {
+		return nil, err
+	}
+	factors := []factor{f}
+	looks, err := e.Library.Lookalikes(ctx, sp.ID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range looks {
+		lf, err := e.speciesFactor(ctx, &looks[i], "look-alike of "+sp.ScientificName)
+		if err != nil {
+			return nil, err
+		}
+		factors = append(factors, lf)
+	}
+	winner := pickFactor(factors)
+	sid := sp.ID
+	ans := &Answer{
+		Band:          models.BandHigh, // the child confirmed it
+		ContentSource: models.ContentCurated,
+		Group:         sp.Group,
+		SpeciesID:     &sid,
+		ARCardID:      sp.ARCardID,
+		Name:          v.ChildName,
+		NameAudioURL:  v.NameClip.AudioURL(),
+		Facts:         toFacts(factsFor(v, ageYears), 3),
+		TalkPrompt:    v.TalkPrompt,
+		Safety:        Safety{Level: winner.level, FirstAid: winner.firstAid},
+	}
+	if winner.message != "" {
+		ans.Safety.Message = winner.message
+		ans.Safety.AudioURL = winner.clip.AudioURL()
+	} else {
+		ans.Safety.Message = GenericSafetyMessage(winner.level)
+	}
+	if ans.Safety.FirstAid == "" && winner.level == sp.Safety {
+		ans.Safety.FirstAid = v.FirstAidNote
+	}
+	return ans, nil
+}

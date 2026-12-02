@@ -50,6 +50,10 @@ func (s *DBStore) one(ctx context.Context, where string, args ...interface{}) (*
 	return &ref, nil
 }
 
+func (s *DBStore) ByID(ctx context.Context, id uuid.UUID) (*SpeciesRef, error) {
+	return s.one(ctx, "id = ?", id)
+}
+
 // ByGBIF prefers a live entry when several share a key.
 func (s *DBStore) ByGBIF(ctx context.Context, key int64) (*SpeciesRef, error) {
 	return s.one(ctx, "gbif_key = ? ORDER BY (status = 'live') DESC, created_at", key)
