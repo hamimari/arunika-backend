@@ -30,9 +30,12 @@ Source docs: `docs/prd/masuk-dengan-google.md`, `docs/rfc/masuk-dengan-google.md
 
 ## Left
 
-- **Backoffice** (`arunika-backoffice`): Akun pengguna page on the admin API above.
-- **App** (`arunika_app`): tasks 7.x in the OpenSpec change (google_sign_in 7.x,
-  Lengkapi profil, link-with-password dialog, Keamanan akun + re-auth, address removal).
+- Backoffice Akun pengguna page and app tasks 7.x are done on their own
+  `feat/google-sign-in` branches (2026-12-03). Admin search by user ID and
+  `POST /admin/users/:id/password-reset` were added here for them.
+- **Testing before the flag goes on:** device tests with the flag on in staging, and
+  a regression pass with it off (email sign-up, login, Lupa password, delete account),
+  as listed in the OpenSpec tasks 8.x.
 - **Ops before turning the flag on:** create Web + Android OAuth clients per
   environment (debug, upload and Play App Signing SHA-1), set `GOOGLE_WEB_CLIENT_ID`,
   then flip `google_login` with the app release.
