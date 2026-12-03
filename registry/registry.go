@@ -3,8 +3,10 @@ package registry
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"arunika_backend/nature"
 	"arunika_backend/services"
@@ -167,6 +169,16 @@ func newNatureService(db *gorm.DB, rdb *redis.Client, entitlements *services.Ent
 				return set.PlantNetPlan
 			},
 			Guard: 450,
+		}
+	}
+	// nature-clip runs on the internal network; without a URL the adapter is
+	// not wired at all, so the router falls back to Pl@ntNet and templates
+	// rather than calling something that is not there.
+	if url := os.Getenv("NATURE_CLIP_URL"); url != "" {
+		providers[nature.ProviderBioCLIP] = &nature.BioCLIP{
+			BaseURL: url,
+			Client:  &http.Client{Timeout: 4 * time.Second},
+			Labels:  lib.LabelSet,
 		}
 	}
 	svc := services.NewNatureService(db, services.NewTanyaAlamAccess(db, entitlements), entitlements, store,

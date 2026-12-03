@@ -1,0 +1,6 @@
+# Only for export_model.py, on a build machine. Never installed in the image.
+torch==2.5.1
+open_clip_torch==2.29.0
+onnx==1.17.0
+onnxruntime==1.20.1
+transformers==4.48.0
