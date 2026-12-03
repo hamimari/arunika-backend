@@ -1,0 +1,10 @@
+# Runtime only: no PyTorch and no open_clip on the VPS. The model is exported
+# to ONNX beforehand with export_model.py (see README).
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+onnxruntime==1.20.1
+numpy==2.2.1
+pillow==11.1.0
+tokenizers==0.21.0
+python-multipart==0.0.20
+pydantic==2.10.5

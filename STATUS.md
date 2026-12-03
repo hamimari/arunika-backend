@@ -61,3 +61,58 @@ Not run / not done:
 - No server-side face detector (`require_server_face_check` stays off; turning it on without one pauses identify, by design).
 - Add an R2 lifecycle rule on `nature/tmp/` as a backstop; the app-level purge only works while the API is running.
 - Backoffice API (section 5), backoffice UI (6) and the Flutter app (7) are not started.
+
+## Tanya Alam, slice 4: backoffice API, BioCLIP service (2026-12-03)
+
+Backoffice API (`/admin/nature/*`), 28 routes, all documented in `openapi.yaml`:
+
+- Species library and review. Every save is a new immutable version; the served
+  version changes only when an approver approves the submitted one, so a live
+  species keeps answering children while an edit waits. Reviewers write and
+  submit; approvers approve or return. A change that could make a live species
+  less safe (lower level, un-flagging never-safe, changing group, removing a
+  look-alike) needs an approver. Never-safe groups keep floors set in code.
+  Approval is refused for incomplete content or for clips whose text changed
+  after the recording (stale) or that have no recording.
+- Look-alikes (symmetric), AR card link, group templates (approver).
+- Writing queue from the template counters, never-safe groups first, and
+  "Kurasi", which creates a draft starting from the group's template safety.
+- Quality and cost: bands, sources, safety, per provider with p50/p90 latency
+  and cost, per group, per day, the species children keep correcting, and the
+  stale-clip list.
+- Settings, with a validator per key. Unknown keys are refused, and so is
+  anything that loosens safety.
+- Missions and badges. A new badge starts inactive; an approver turns it on;
+  the rule of an active badge is fixed.
+- Evaluation runs (admin): a CSV of `image_url,label,never_safe`, one engine
+  per provider with routes overridden, metrics including dangerous missed and
+  expected calibration error, compared with the previous run. An isotonic (PAV)
+  curve is fitted per run; applying it is refused for a run that missed
+  anything dangerous.
+
+Recognition:
+
+- `nature/bioclip.go`: the adapter for `nature-clip`. It sends the photo and the
+  label-set version, pushes the set when the service does not have it, and maps
+  the keys it gets back onto the lineage it sent.
+- `nature/labels.go`: the label set built from the live library (cached, with a
+  version that changes when a species goes live or comes down), plus the group
+  prompts, so an unwritten taxon lands on its group template.
+- `services/nature-clip/`: the Python service (FastAPI + onnxruntime), the ONNX
+  int8 export script with pinned revisions, the Dockerfile and its tests. It
+  answers keys and scores only, keeps no photo and writes no file.
+- `docker-compose.yml`: `nature-clip` with `mem_limit: 2g`, `cpus: 1.5`, no
+  published port, and one photo at a time. The API depends on it being started,
+  not healthy, so a model that fails to load cannot keep the API down.
+
+Run: `go build ./...`, `gofmt`, `go test ./...` (handlers, nature, routes,
+services, storage, api, contract, db, security) all pass against local
+PostgreSQL 16, and `pytest` in `services/nature-clip` (7 tests) passes.
+
+Not run: nothing has been deployed; the ONNX export has not been run (it needs
+PyTorch and the model weights, so it belongs on a build machine); no real
+BioCLIP or Pl@ntNet call has been made (`PLANTNET_API_KEY` and
+`NATURE_CLIP_URL` are unset here, and without them neither adapter is wired);
+the compose file has not been brought up, so the container limits and the
+health check are unverified; no evaluation set exists yet, so accuracy, RAM and
+p90 latency on the VPS (task 8.1) are still unmeasured.
