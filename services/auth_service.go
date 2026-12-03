@@ -125,8 +125,11 @@ func (s *AuthService) RefreshSession(refreshToken string) (string, string, error
 }
 
 func (s *AuthService) Signup(request models.Parent) (models.Parent, error) {
-	user, _ := models.FindUserByEmail(s.db, request.EmailAddress)
-	if user != nil {
+	taken, err := models.EmailTaken(s.db, request.EmailAddress)
+	if err != nil {
+		return models.Parent{}, err
+	}
+	if taken {
 		return models.Parent{}, errors.New("email address already taken")
 	}
 
@@ -150,11 +153,11 @@ func (s *AuthService) Signup(request models.Parent) (models.Parent, error) {
 // child data (rather than only failing at final submit).
 func (s *AuthService) CheckAvailability(email, phone string) (emailTaken bool, phoneTaken bool, err error) {
 	if email != "" {
-		user, findErr := models.FindUserByEmail(s.db, email)
-		if findErr != nil && !errors.Is(findErr, gorm.ErrRecordNotFound) {
+		taken, findErr := models.EmailTaken(s.db, email)
+		if findErr != nil {
 			return false, false, findErr
 		}
-		emailTaken = user != nil
+		emailTaken = taken
 	}
 	if phone != "" {
 		user, findErr := models.FindUserByPhoneNumber(s.db, phone)

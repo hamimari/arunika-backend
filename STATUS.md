@@ -1,13 +1,14 @@
 # STATUS — feat/google-sign-in (Masuk dengan Google, backend)
 
-Branch: `feat/google-sign-in`, built on `cart` rebased onto `master` (includes the
-Keranjang Belanja, Belajar Huruf/Angka and growth commits that were on `cart`).
+Branch: `feat/google-sign-in`, rebased onto `cart` (2026-12-03), which includes the
+Play price sync (V74). The migration was renumbered V71 → V75 because `cart` already
+has a V71.
 Spec: `../arunika_app/openspec/changes/add-google-sign-in/` (approved 2026-11-29).
 Source docs: `docs/prd/masuk-dengan-google.md`, `docs/rfc/masuk-dengan-google.md`.
 
 ## Done (backend)
 
-- Migration `V71__add_google_sign_in.sql`: `user_identities` (backfilled with one
+- Migration `V75__add_google_sign_in.sql`: `user_identities` (backfilled with one
   `password` row per live account), `auth_events`, `user_consents.channel` (existing
   rows → `email_signup`), `parents.email_verified_at` (NULL for every existing row),
   nullable `parents.password`/`city`, `google_login` flag seeded **off**.
@@ -37,9 +38,8 @@ Source docs: `docs/prd/masuk-dengan-google.md`, `docs/rfc/masuk-dengan-google.md
   then flip `google_login` with the app release.
 - Follow-up: `middlewares.GoogleKeySource` (Pub/Sub, from `cart`) and
   `services/google_verifier.go` both cache Google's JWKS; merge into one.
-- Follow-up: email sign-up checks email uniqueness case-sensitively; a case variant of
-  an existing email now fails on the `user_identities` unique index (500) instead of
-  creating a duplicate account. Make the sign-up check case-insensitive.
+- Fixed: email sign-up and the availability check now compare emails case-insensitively,
+  so a case variant of an existing email gets "already taken" instead of a 500.
 
 ## Blockers / notes
 
@@ -50,6 +50,5 @@ Source docs: `docs/prd/masuk-dengan-google.md`, `docs/rfc/masuk-dengan-google.md
   `cart` base; this branch raises handlers/middlewares/models/services and lowers none
   (numbers in PR #6). Fix with tests for the cart code or a baseline re-record when
   cart lands (owner's call).
-- CI "Dependency vulnerabilities" also fails on master: bump go.opentelemetry.io/otel/trace
-  (≥ v1.47.0), github.com/klauspost/compress (≥ v1.20.2), golang.org/x/net (≥ v0.60.0) in a
-  separate chore PR.
+- CI "Dependency vulnerabilities": bumped go.opentelemetry.io/otel/trace v1.47.0,
+  github.com/klauspost/compress v1.20.2 and golang.org/x/net v0.60.0 on this branch.

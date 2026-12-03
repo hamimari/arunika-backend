@@ -55,6 +55,16 @@ func FindUserByEmail(db *gorm.DB, email string) (*Parent, error) {
 	return &user, nil
 }
 
+// EmailTaken reports whether any account uses email, ignoring case. Sign-up
+// must check this way: user_identities keys password logins on
+// lower(email), so a case variant of an existing address can't be a new
+// account.
+func EmailTaken(db *gorm.DB, email string) (bool, error) {
+	var n int64
+	err := db.Model(&Parent{}).Where("lower(email_address) = lower(?)", email).Count(&n).Error
+	return n > 0, err
+}
+
 // FindUserById looks a user up by primary key — used when refreshing a
 // session, where the refresh token is the only credential presented.
 func FindUserById(db *gorm.DB, id string) (*Parent, error) {

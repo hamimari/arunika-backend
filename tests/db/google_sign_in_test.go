@@ -29,20 +29,20 @@ func migrationFile(t *testing.T, prefix string) string {
 	return ""
 }
 
-// V71 backfills one password identity per live account, copies the
+// V75 backfills one password identity per live account, copies the
 // grandfathered verification flag, never sets email_verified_at, and is
 // safe to re-run.
-func TestMigrations_V71_BackfillsPasswordIdentities(t *testing.T) {
+func TestMigrations_V75_BackfillsPasswordIdentities(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	db := fixtures.EmptyDB(t)
 	paths, err := fixtures.VersionedMigrationFiles()
 	require.NoError(t, err)
-	v71 := migrationFile(t, "V71__")
+	v75 := migrationFile(t, "V75__")
 
-	// Apply everything before V71, then create accounts as the old code did.
+	// Apply everything before V75, then create accounts as the old code did.
 	for _, p := range paths {
-		if p == v71 {
+		if p == v75 {
 			break
 		}
 		require.NoError(t, fixtures.ApplyFile(ctx, db, p), filepath.Base(p))
@@ -58,8 +58,8 @@ func TestMigrations_V71_BackfillsPasswordIdentities(t *testing.T) {
 		SELECT id, 'TERMS', '2026-10-01' FROM parents WHERE email_address = 'baru@example.test'`)
 	require.NoError(t, err)
 
-	require.NoError(t, fixtures.ApplyFile(ctx, db, v71))
-	require.NoError(t, fixtures.ApplyFile(ctx, db, v71), "V71 must be safely re-runnable")
+	require.NoError(t, fixtures.ApplyFile(ctx, db, v75))
+	require.NoError(t, fixtures.ApplyFile(ctx, db, v75), "V75 must be safely re-runnable")
 
 	rows, err := db.QueryContext(ctx, `
 		SELECT i.provider_subject, i.email_verified, i.linked_via, p.email_verified_at IS NULL
