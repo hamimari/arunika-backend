@@ -9,7 +9,7 @@ CREATE INDEX idx_nature_species_pending ON nature_species (submitted_version_id)
 
 -- Evaluation runs of a labelled photo set against providers. Per-item results
 -- are kept as JSON (at most 1000 items) for the confusion list and for fitting
--- a calibration curve.
+-- a calibration curve. No photo is stored, only its URL and the label.
 CREATE TABLE nature_evaluations (
     id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     name        TEXT        NOT NULL,
@@ -18,7 +18,8 @@ CREATE TABLE nature_evaluations (
     total       INTEGER     NOT NULL DEFAULT 0,
     done        INTEGER     NOT NULL DEFAULT 0,
     items       JSONB       NOT NULL DEFAULT '[]',
-    metrics     JSONB       NOT NULL DEFAULT '{}',
+    metrics     JSONB       NOT NULL DEFAULT '[]',
+    outcomes    JSONB       NOT NULL DEFAULT '[]',
     error       TEXT        NOT NULL DEFAULT '',
     created_by  UUID        REFERENCES admin_users(id),
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),

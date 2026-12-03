@@ -552,3 +552,13 @@ func (s *NatureService) MarkWrong(userID, childID, identID uuid.UUID) error {
 	}
 	return s.db.Model(row).Update("wrong_flag", true).Error
 }
+
+// Providers returns the recognition providers in use, for the backoffice
+// evaluation runs.
+func (s *NatureService) Providers() map[string]nature.Provider {
+	out := map[string]nature.Provider{}
+	for k, v := range s.engine.Router.Providers {
+		out[k] = v
+	}
+	return out
+}

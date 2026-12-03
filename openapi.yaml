@@ -4836,6 +4836,262 @@ paths:
                 properties:
                   data: { type: object }
         "4XX": { $ref: "#/components/responses/NatureAdminError" }
+  /admin/nature/quality:
+    get:
+      tags: [admin]
+      summary: "Quality and cost aggregates over the last days (1-90)"
+      operationId: getadmin_nature_quality
+      security: [{ adminAuth: [] }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: object }
+        "4XX": { $ref: "#/components/responses/NatureAdminError" }
+  /admin/nature/stale-clips:
+    get:
+      tags: [admin]
+      summary: "Clips that cannot be played: text changed after recording, or no recording"
+      operationId: getadmin_nature_stale_clips
+      security: [{ adminAuth: [] }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { type: object } }
+        "4XX": { $ref: "#/components/responses/NatureAdminError" }
+  /admin/nature/settings:
+    get:
+      tags: [admin]
+      summary: "Every Tanya Alam setting with the value in use"
+      operationId: getadmin_nature_settings
+      security: [{ adminAuth: [] }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: object }
+        "4XX": { $ref: "#/components/responses/NatureAdminError" }
+    put:
+      tags: [admin]
+      summary: "Approver: write settings (unknown keys and unsafe values refused)"
+      operationId: putadmin_nature_settings
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: object }
+        "4XX": { $ref: "#/components/responses/NatureAdminError" }
+  /admin/nature/missions:
+    get:
+      tags: [admin]
+      summary: "Weekly missions with this week's take-up"
+      operationId: getadmin_nature_missions
+      security: [{ adminAuth: [] }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { type: object } }
+        "4XX": { $ref: "#/components/responses/NatureAdminError" }
+  /admin/nature/missions/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [admin]
+      summary: "Approver: turn a mission on or off"
+      operationId: patchadmin_nature_missions_id
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "204": { description: Updated }
+        "4XX": { $ref: "#/components/responses/NatureAdminError" }
+  /admin/nature/badges:
+    get:
+      tags: [admin]
+      summary: "Badges with how many children earned each"
+      operationId: getadmin_nature_badges
+      security: [{ adminAuth: [] }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { type: object } }
+        "4XX": { $ref: "#/components/responses/NatureAdminError" }
+    post:
+      tags: [admin]
+      summary: "Create a badge; it starts inactive until an approver turns it on"
+      operationId: postadmin_nature_badges
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: object }
+        "4XX": { $ref: "#/components/responses/NatureAdminError" }
+  /admin/nature/badges/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [admin]
+      summary: "Edit a badge; the rule of an active badge may not change"
+      operationId: putadmin_nature_badges_id
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: object }
+        "4XX": { $ref: "#/components/responses/NatureAdminError" }
+    patch:
+      tags: [admin]
+      summary: "Approver: turn a badge on or off"
+      operationId: patchadmin_nature_badges_id
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: object }
+        "4XX": { $ref: "#/components/responses/NatureAdminError" }
+  /admin/nature/evaluations:
+    get:
+      tags: [admin]
+      summary: "Admin: evaluation runs, newest first"
+      operationId: getadmin_nature_evaluations
+      security: [{ adminAuth: [] }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { type: object } }
+        "4XX": { $ref: "#/components/responses/NatureAdminError" }
+    post:
+      tags: [admin]
+      summary: "Admin: start a run over a labelled photo set (CSV upload or inline rows)"
+      operationId: postadmin_nature_evaluations
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file: { type: string, format: binary }
+                name: { type: string }
+                providers: { type: string }
+      responses:
+        "202":
+          description: The run started in the background
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: object }
+        "4XX": { $ref: "#/components/responses/NatureAdminError" }
+  /admin/nature/evaluations/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [admin]
+      summary: "Admin: a run with its metrics, the previous run and the gaps"
+      operationId: getadmin_nature_evaluations_id
+      security: [{ adminAuth: [] }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: object }
+        "4XX": { $ref: "#/components/responses/NatureAdminError" }
+  /admin/nature/evaluations/{id}/calibration:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [admin]
+      summary: "Admin: make a clean run's fitted curve the live calibration"
+      operationId: postadmin_nature_evaluations_id_calibration
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "204": { description: Applied }
+        "4XX": { $ref: "#/components/responses/NatureAdminError" }
   /admin/admins:
     post:
       tags: [admin]

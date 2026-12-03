@@ -1,10 +1,13 @@
 package handlers
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"arunika_backend/services"
 
@@ -29,7 +32,9 @@ func adminNatureFail(c *gin.Context, err error) {
 		status := http.StatusUnprocessableEntity
 		c.JSON(status, gin.H{"error": err.Error(), "code": fe.Code, "fields": fe.Fields})
 	case errors.Is(err, services.ErrSpeciesNotFound), errors.Is(err, services.ErrTemplateNotFound),
-		errors.Is(err, services.ErrQueueRowNotFound), errors.Is(err, services.ErrARCardNotFound):
+		errors.Is(err, services.ErrQueueRowNotFound), errors.Is(err, services.ErrARCardNotFound),
+		errors.Is(err, services.ErrBadgeNotFound), errors.Is(err, services.ErrMissionNotFound),
+		errors.Is(err, services.ErrEvalNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error(), "code": "NOT_FOUND"})
 	case errors.Is(err, services.ErrSpeciesNameTaken):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "SPECIES_EXISTS"})
@@ -258,4 +263,275 @@ func (h *AdminNatureHandler) Curate(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"data": d})
+}
+
+// Quality handles GET /admin/nature/quality.
+func (h *AdminNatureHandler) Quality(c *gin.Context) {
+	days, _ := strconv.Atoi(c.Query("days"))
+	rep, err := h.service.Quality(days)
+	if err != nil {
+		adminNatureFail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": rep})
+}
+
+// StaleClips handles GET /admin/nature/stale-clips.
+func (h *AdminNatureHandler) StaleClips(c *gin.Context) {
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	rows, err := h.service.StaleClips(limit)
+	if err != nil {
+		adminNatureFail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": rows})
+}
+
+// Settings handles GET /admin/nature/settings.
+func (h *AdminNatureHandler) Settings(c *gin.Context) {
+	v, err := h.service.Settings(c.Request.Context())
+	if err != nil {
+		adminNatureFail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": v})
+}
+
+// SaveSettings handles PUT /admin/nature/settings.
+func (h *AdminNatureHandler) SaveSettings(c *gin.Context) {
+	adminID, ok := adminIDFrom(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	var in map[string]json.RawMessage
+	if err := c.ShouldBindJSON(&in); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+		return
+	}
+	v, err := h.service.SaveSettings(c.Request.Context(), adminID, in)
+	if err != nil {
+		adminNatureFail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": v})
+}
+
+// Missions handles GET /admin/nature/missions.
+func (h *AdminNatureHandler) Missions(c *gin.Context) {
+	rows, err := h.service.Missions()
+	if err != nil {
+		adminNatureFail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": rows})
+}
+
+// SetMissionActive handles PATCH /admin/nature/missions/:id.
+func (h *AdminNatureHandler) SetMissionActive(c *gin.Context) {
+	adminID, id, ok := h.ids(c)
+	if !ok {
+		return
+	}
+	var body struct {
+		Active bool `json:"active"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+		return
+	}
+	if err := h.service.SetMissionActive(adminID, id, body.Active); err != nil {
+		adminNatureFail(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+// ListBadges handles GET /admin/nature/badges.
+func (h *AdminNatureHandler) ListBadges(c *gin.Context) {
+	rows, err := h.service.ListBadges()
+	if err != nil {
+		adminNatureFail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": rows})
+}
+
+// CreateBadge handles POST /admin/nature/badges.
+func (h *AdminNatureHandler) CreateBadge(c *gin.Context) {
+	adminID, ok := adminIDFrom(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	var in services.BadgeInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+		return
+	}
+	b, err := h.service.CreateBadge(adminID, in)
+	if err != nil {
+		adminNatureFail(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"data": b})
+}
+
+// SaveBadge handles PUT /admin/nature/badges/:id.
+func (h *AdminNatureHandler) SaveBadge(c *gin.Context) {
+	adminID, id, ok := h.ids(c)
+	if !ok {
+		return
+	}
+	var in services.BadgeInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+		return
+	}
+	b, err := h.service.SaveBadge(adminID, id, in)
+	if err != nil {
+		adminNatureFail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": b})
+}
+
+// SetBadgeActive handles PATCH /admin/nature/badges/:id.
+func (h *AdminNatureHandler) SetBadgeActive(c *gin.Context) {
+	adminID, id, ok := h.ids(c)
+	if !ok {
+		return
+	}
+	var body struct {
+		Active bool `json:"active"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+		return
+	}
+	b, err := h.service.SetBadgeActive(adminID, id, body.Active)
+	if err != nil {
+		adminNatureFail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": b})
+}
+
+// ListEvaluations handles GET /admin/nature/evaluations.
+func (h *AdminNatureHandler) ListEvaluations(c *gin.Context) {
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	rows, err := h.service.ListEvaluations(limit)
+	if err != nil {
+		adminNatureFail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": rows})
+}
+
+// GetEvaluation handles GET /admin/nature/evaluations/:id.
+func (h *AdminNatureHandler) GetEvaluation(c *gin.Context) {
+	_, id, ok := h.ids(c)
+	if !ok {
+		return
+	}
+	rep, err := h.service.Evaluation(id)
+	if err != nil {
+		adminNatureFail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": rep})
+}
+
+// StartEvaluation handles POST /admin/nature/evaluations: a multipart upload
+// of the labelled CSV, or JSON with the rows inline.
+func (h *AdminNatureHandler) StartEvaluation(c *gin.Context) {
+	adminID, ok := adminIDFrom(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	var (
+		items     []services.EvalItem
+		name      = c.PostForm("name")
+		providers []string
+	)
+	if p := c.PostForm("providers"); p != "" {
+		providers = strings.Split(p, ",")
+	}
+	file, err := c.FormFile("file")
+	switch {
+	case err == nil:
+		f, err := file.Open()
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "could not read the file"})
+			return
+		}
+		defer f.Close()
+		items, err = services.ParseEvalCSV(io.LimitReader(f, 4<<20))
+		if err != nil {
+			adminNatureFail(c, err)
+			return
+		}
+	default:
+		var body struct {
+			Name      string              `json:"name"`
+			Providers []string            `json:"providers"`
+			Items     []services.EvalItem `json:"items"`
+			CSV       string              `json:"csv"`
+		}
+		if err := c.ShouldBindJSON(&body); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+			return
+		}
+		name, providers = body.Name, body.Providers
+		if body.CSV != "" {
+			items, err = services.ParseEvalCSV(strings.NewReader(body.CSV))
+			if err != nil {
+				adminNatureFail(c, err)
+				return
+			}
+		} else {
+			items = body.Items
+		}
+	}
+	if len(items) == 0 {
+		adminNatureFail(c, services.ParseEvalCSVEmpty())
+		return
+	}
+	run, err := h.service.StartEvaluation(adminID, name, trimAll(providers), items)
+	if err != nil {
+		adminNatureFail(c, err)
+		return
+	}
+	c.JSON(http.StatusAccepted, gin.H{"data": run})
+}
+
+func trimAll(in []string) []string {
+	out := make([]string, 0, len(in))
+	for _, s := range in {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// ApplyCalibration handles POST /admin/nature/evaluations/:id/calibration.
+func (h *AdminNatureHandler) ApplyCalibration(c *gin.Context) {
+	adminID, id, ok := h.ids(c)
+	if !ok {
+		return
+	}
+	var body struct {
+		Provider string `json:"provider"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil || body.Provider == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+		return
+	}
+	if err := h.service.ApplyCalibration(adminID, id, body.Provider); err != nil {
+		adminNatureFail(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }

@@ -172,3 +172,25 @@ type ChildCardFind struct {
 }
 
 func (ChildCardFind) TableName() string { return "child_card_finds" }
+
+// NatureEvaluation is one run of a labelled photo set against providers. The
+// set itself is URLs and labels: no photo is stored. Items and outcomes are
+// JSON arrays of services.EvalItem / services.EvalOutcome; metrics is an array
+// of services.EvalMetrics, one per provider.
+type NatureEvaluation struct {
+	ID         uuid.UUID  `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
+	Name       string     `gorm:"not null"                                       json:"name"`
+	Providers  StringList `gorm:"type:text[];not null"                               json:"providers"`
+	Status     string     `gorm:"not null;default:running"                       json:"status"`
+	Total      int        `gorm:"not null;default:0"                             json:"total"`
+	Done       int        `gorm:"not null;default:0"                             json:"done"`
+	Items      JSONB      `gorm:"type:jsonb;not null;default:'[]'"               json:"-"`
+	Outcomes   JSONB      `gorm:"type:jsonb;not null;default:'[]'"               json:"-"`
+	Metrics    JSONB      `gorm:"type:jsonb;not null;default:'[]'"               json:"-"`
+	Error      string     `gorm:"not null;default:''"                            json:"error,omitempty"`
+	CreatedBy  *uuid.UUID `gorm:"type:uuid"                                      json:"created_by"`
+	CreatedAt  time.Time  `json:"created_at"`
+	FinishedAt *time.Time `json:"finished_at"`
+}
+
+func (NatureEvaluation) TableName() string { return "nature_evaluations" }
