@@ -30,6 +30,7 @@ type ServiceRegistry struct {
 	NotificationService    *services.NotificationService
 	GrowthService          *services.GrowthService
 	PremiumPackService     *services.PremiumPackService
+	PlayPriceSyncService   *services.PlayPriceSyncService
 	ProductService         *services.ProductService
 	EntitlementService     *services.EntitlementService
 	OrderService           *services.OrderService
@@ -58,7 +59,9 @@ func NewServiceRegistry(db *gorm.DB, redis *redis.Client) *ServiceRegistry {
 	notificationSvc := services.NewNotificationService(db)
 	entitlementSvc := services.NewEntitlementService(db)
 	strikeSvc := services.NewStrikePriceService(db)
-	productSvc := services.NewProductService(db).WithStrikePricing(strikeSvc)
+	playSyncSvc := services.NewPlayPriceSyncService(db, services.NewFeatureFlagService(db),
+		services.NewPlayCatalogService(services.NewGooglePlayVerifier()))
+	productSvc := services.NewProductService(db).WithStrikePricing(strikeSvc).WithPlaySync(playSyncSvc)
 	orderSvc := services.NewOrderService(db, productSvc)
 	featureFlagSvc := services.NewFeatureFlagService(db)
 	mediaCfg := storage.ConfigFromEnv()
@@ -89,7 +92,8 @@ func NewServiceRegistry(db *gorm.DB, redis *redis.Client) *ServiceRegistry {
 		PaymentService:         services.NewPaymentService(db, entitlementSvc).WithNotifications(notificationSvc),
 		NotificationService:    notificationSvc,
 		GrowthService:          services.NewGrowthService(db),
-		PremiumPackService:     services.NewPremiumPackService(db, orderSvc).WithStrikePricing(strikeSvc),
+		PremiumPackService:     services.NewPremiumPackService(db, orderSvc).WithStrikePricing(strikeSvc).WithPlaySync(playSyncSvc),
+		PlayPriceSyncService:   playSyncSvc,
 		ProductService:         productSvc,
 		EntitlementService:     entitlementSvc,
 		OrderService:           orderSvc,

@@ -2919,6 +2919,73 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /admin/products/{id}/play-sync:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      tags: [admin]
+      summary: Retry product price sync
+      description: >-
+        Pushes the product's current price (PPN included) to Google Play now and returns its sync state; a Google error is reported as play_sync_status FAILED. 400 when unmapped or a subscription, 409 while the play_price_sync flag is off.
+      operationId: postadmin_products_id_play_sync
+      security: [{ adminAuth: [] }]
+      responses:
+        "2XX":
+          description: Success
+          content:
+            application/json:
+              schema: { type: object }
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /admin/packages/{id}/play-sync:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      tags: [admin]
+      summary: Retry package price sync
+      description: >-
+        Pushes the package's current price (PPN included) to Google Play now and returns its sync state; a Google error is reported as play_sync_status FAILED. 400 when unmapped or a subscription, 409 while the play_price_sync flag is off.
+      operationId: postadmin_packages_id_play_sync
+      security: [{ adminAuth: [] }]
+      responses:
+        "2XX":
+          description: Success
+          content:
+            application/json:
+              schema: { type: object }
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /admin/play-sync/check:
+    get:
+      tags: [admin]
+      summary: Check Google Play price drift
+      description: >-
+        Reads the current pre-tax Indonesian price of every mapped SKU from Google Play, works out the total with PLAY_ID_PPN_PERCENT, records SYNCED (total equals price_idr or is Rp 1 below) or MISMATCH, and returns each item. Never writes to Google Play. Also runs daily.
+      operationId: getadmin_play_sync_check
+      security: [{ adminAuth: [] }]
+      responses:
+        "2XX":
+          description: Success
+          content:
+            application/json:
+              schema: { type: object }
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /admin/products/{id}/active:
     parameters:
       - name: id

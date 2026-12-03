@@ -1020,10 +1020,15 @@ func (s *PaymentService) ReportExternalTransaction(ctx context.Context, orderID,
 		return nil, fmt.Errorf("load package: %w", err)
 	}
 
-	amountMicros := strconv.FormatInt(order.AmountIdr*1_000_000, 10)
+	// The order amount includes PPN; Google wants the two reported apart.
+	bp, err := playPPNBasisPoints()
+	if err != nil {
+		return nil, err
+	}
+	net, tax := splitTax(order.AmountIdr, bp)
 	reportReq := CreateExternalTransactionRequest{
-		OriginalPreTaxAmount: ExternalTransactionPrice{Currency: "IDR", PriceMicros: amountMicros},
-		OriginalTaxAmount:    ExternalTransactionPrice{Currency: "IDR", PriceMicros: "0"},
+		OriginalPreTaxAmount: ExternalTransactionPrice{Currency: "IDR", PriceMicros: strconv.FormatInt(net*1_000_000, 10)},
+		OriginalTaxAmount:    ExternalTransactionPrice{Currency: "IDR", PriceMicros: strconv.FormatInt(tax*1_000_000, 10)},
 		TransactionTime:      time.Now().UTC().Format(time.RFC3339),
 		UserTaxAddress:       ExternalTransactionAddress{RegionCode: "ID"},
 	}

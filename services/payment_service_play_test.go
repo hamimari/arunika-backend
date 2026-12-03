@@ -763,7 +763,9 @@ func TestPaymentService_ReportExternalTransaction_ContentSuccess(t *testing.T) {
 	require.NotNil(t, fake.reportedReq.OneTimeTransaction)
 	assert.Equal(t, "ext-token-abc", fake.reportedReq.OneTimeTransaction.ExternalTransactionToken)
 	assert.Nil(t, fake.reportedReq.RecurringTransaction)
-	assert.Equal(t, "29000000000", fake.reportedReq.OriginalPreTaxAmount.PriceMicros)
+	// Rp 29.000 includes 11% tax.
+	assert.Equal(t, "26126000000", fake.reportedReq.OriginalPreTaxAmount.PriceMicros)
+	assert.Equal(t, "2874000000", fake.reportedReq.OriginalTaxAmount.PriceMicros)
 	assert.Equal(t, "IDR", fake.reportedReq.OriginalPreTaxAmount.Currency)
 	assert.Equal(t, "ID", fake.reportedReq.UserTaxAddress.RegionCode)
 	assert.NoError(t, mock.ExpectationsWereMet())

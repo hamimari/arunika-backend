@@ -2,6 +2,7 @@ package main
 
 import (
 	"arunika_backend/config"
+	"arunika_backend/models"
 	"arunika_backend/registry"
 	"arunika_backend/routes"
 	"arunika_backend/services"
@@ -46,6 +47,7 @@ func main() {
 
 	startPlayPurchaseReconciliation(svcRegistry.PaymentService)
 	startCartSettlement(svcRegistry.PaymentService)
+	startPlayPriceCheck(svcRegistry.PlayPriceSyncService)
 	startGrowthPurge(svcRegistry.GrowthService)
 
 	port := os.Getenv("PORT")
@@ -112,6 +114,32 @@ func startGrowthPurge(gs *services.GrowthService) {
 		defer ticker.Stop()
 		for range ticker.C {
 			purge()
+		}
+	}()
+}
+
+// startPlayPriceCheck compares every mapped price with Google Play once a day
+// and marks drift. No-ops when Play Billing isn't configured.
+func startPlayPriceCheck(sync *services.PlayPriceSyncService) {
+	if os.Getenv("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON") == "" {
+		return
+	}
+	go func() {
+		ticker := time.NewTicker(24 * time.Hour)
+		defer ticker.Stop()
+		for range ticker.C {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			results, err := sync.Check(ctx)
+			cancel()
+			if err != nil {
+				slog.Error("play price check failed", "error", err)
+				continue
+			}
+			for _, r := range results {
+				if r.PlaySyncStatus != models.PlaySyncSynced || r.Error != "" {
+					slog.Warn("play price check", "kind", r.Kind, "sku", r.SKU, "status", r.PlaySyncStatus, "error", r.Error)
+				}
+			}
 		}
 	}()
 }

@@ -34,8 +34,10 @@ type ArCards struct {
 	// PlayProductID is the product's Google Play SKU — without it the app
 	// can't buy the card through Google Play Billing.
 	PlayProductID *string `gorm:"-" json:"play_product_id,omitempty"`
-	Description   string  `gorm:"type:text"                  json:"description"`
-	PrintableImg  string  `gorm:"column:printable_img;type:text;default:''" json:"printable_img"`
+	// PlayPriceGrossIdr is what Google Play charges, tax included.
+	PlayPriceGrossIdr *int64 `gorm:"-" json:"play_price_gross_idr,omitempty"`
+	Description       string `gorm:"type:text"                  json:"description"`
+	PrintableImg      string `gorm:"column:printable_img;type:text;default:''" json:"printable_img"`
 	// Structured category FKs (from V12 migration)
 	CategoryID     *uuid.UUID      `gorm:"column:category_id;type:uuid"     json:"category_id,omitempty"`
 	SubCategoryID  *uuid.UUID      `gorm:"column:sub_category_id;type:uuid" json:"sub_category_id,omitempty"`

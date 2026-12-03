@@ -343,6 +343,12 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		admin.PUT("/products/:id", adminProductHandler.Update)
 		admin.DELETE("/products/:id", adminProductHandler.Delete)
 		admin.PATCH("/products/:id/active", adminProductHandler.ToggleActive)
+
+		// Google Play price sync
+		playSyncHandler := handlers.NewPlaySyncHandler(reg.PlayPriceSyncService)
+		admin.POST("/products/:id/play-sync", playSyncHandler.RetryProduct)
+		admin.POST("/packages/:id/play-sync", playSyncHandler.RetryPackage)
+		admin.GET("/play-sync/check", playSyncHandler.Check)
 		admin.GET("/orders", adminOrderHandler.List)
 		admin.POST("/orders/:id/sync", adminOrderHandler.Sync)
 		admin.POST("/orders/:id/recover-play", adminOrderHandler.RecoverPlayPurchase)
