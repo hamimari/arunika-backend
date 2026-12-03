@@ -1258,8 +1258,8 @@ func TestAuthHandler_SignUp_TokenGenerationFails_Returns500(t *testing.T) {
 		"address", "city", "created_at", "updated_at", "is_deleted",
 	}
 	// Email not taken.
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "parents" WHERE email_address = $1`)).
-		WillReturnRows(sqlmock.NewRows(parentCols))
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT count(*) FROM "parents" WHERE lower(email_address) = lower($1)`)).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 	// Phone not taken.
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "parents" WHERE phone_number = $1`)).
 		WillReturnRows(sqlmock.NewRows(parentCols))
@@ -1268,6 +1268,9 @@ func TestAuthHandler_SignUp_TokenGenerationFails_Returns500(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO "parents"`)).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
 	mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO "children"`)).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
+	// The password sign-in identity is created with the account.
+	mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO "user_identities"`)).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
 	mock.ExpectCommit()
 

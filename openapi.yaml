@@ -803,6 +803,82 @@ components:
       type: object
       properties:
         error: { type: string }
+    AuthError:
+      type: object
+      properties:
+        error: { type: string }
+        code:
+          type: string
+          description: Stable machine-readable code the app switches on.
+          example: TICKET_USED
+        link_ticket: { type: string, description: "Only with code NEEDS_PASSWORD_TO_LINK." }
+        email: { type: string, description: "Masked account email, only with NEEDS_PASSWORD_TO_LINK.", example: "r•••@gmail.com" }
+    AuthSession:
+      type: object
+      required: [access_token, refresh_token, user_id, linked]
+      properties:
+        access_token: { type: string }
+        refresh_token: { type: string }
+        user_id: { type: string, format: uuid }
+        linked:
+          type: boolean
+          description: True when this sign-in just linked Google to an existing account; show the one-time notice.
+    GoogleNeedsProfile:
+      type: object
+      required: [needs_profile, signup_ticket, expires_in, prefill]
+      properties:
+        needs_profile: { type: boolean, enum: [true] }
+        signup_ticket: { type: string, description: "Single-use, valid 15 minutes." }
+        expires_in: { type: integer, example: 900 }
+        prefill:
+          type: object
+          properties:
+            name: { type: string }
+            email: { type: string }
+    CompleteSignupRequest:
+      type: object
+      required: [signup_ticket, full_name, child, consent]
+      properties:
+        signup_ticket: { type: string }
+        full_name: { type: string, maxLength: 100 }
+        child:
+          type: object
+          required: [name, gender, date_of_birth]
+          properties:
+            name: { type: string, maxLength: 100 }
+            gender: { type: string }
+            date_of_birth: { type: string, example: "2022-05-01" }
+        consent: { $ref: "#/components/schemas/ConsentInput" }
+    LoginMethod:
+      type: object
+      required: [provider, email, linked_via, created_at, removable]
+      properties:
+        provider: { type: string, enum: [password, google] }
+        email: { type: string }
+        subject_masked: { type: string, description: "Admin API only.", example: "••••6334" }
+        linked_via: { type: string, enum: [signup, settings, auto_link, password_confirm, migration] }
+        created_at: { type: string, format: date-time }
+        last_used_at: { type: string, format: date-time, nullable: true }
+        removable: { type: boolean, description: "False for the last remaining method." }
+    AuthEvent:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid, nullable: true }
+        provider: { type: string, enum: [password, google] }
+        result: { type: string, enum: [success, wrong_password, rejected_token, locked, error] }
+        reason: { type: string }
+        device: { type: string }
+        created_at: { type: string, format: date-time }
+    ConsentRecord:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        document: { type: string, enum: [TERMS, PRIVACY, PARENTAL] }
+        version: { type: string }
+        channel: { type: string, enum: [email_signup, google_signup, invite, in_app] }
+        accepted_at: { type: string, format: date-time }
     AuthTokens:
       type: object
       required: [access_token, refresh_token, user_id]
@@ -3047,6 +3123,120 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /admin/users/{id}/auth-events:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [admin]
+      summary: Sign-in history of a user (last 90 days)
+      operationId: getadmin_users_id_auth_events
+      security: [{ adminAuth: [] }]
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/AuthEvent" } } } }
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthError" }
+  /admin/users/{id}/consents:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [admin]
+      summary: Consent history of a user, newest first
+      operationId: getadmin_users_id_consents
+      security: [{ adminAuth: [] }]
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/ConsentRecord" } } } }
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthError" }
+  /admin/users/{id}/login-methods:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [admin]
+      summary: Sign-in methods of a user (Google id masked)
+      operationId: getadmin_users_id_login_methods
+      security: [{ adminAuth: [] }]
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/LoginMethod" } } } }
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthError" }
+  /admin/users/{id}/login-methods/google:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      tags: [admin]
+      summary: Unlink a user's Google account (audited, emails the user)
+      operationId: deleteadmin_users_id_login_methods_google
+      security: [{ adminAuth: [] }]
+      description: >-
+        400 without a reason; 409 LAST_LOGIN_METHOD when Google is the only method.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [reason], properties: { reason: { type: string, maxLength: 500 } } }
+      responses:
+        "204":
+          description: Success
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthError" }
+  /admin/users/{id}/password-reset:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [admin]
+      summary: Send the user what "Lupa password" would send (audited)
+      operationId: postadmin_users_id_password_reset
+      security: [{ adminAuth: [] }]
+      description: >-
+        A reset link for a verified password account, Google guidance for a
+        Google-only account, otherwise nothing. Never shows or sets a password.
+      responses:
+        "202":
+          description: Accepted
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthError" }
   /admin/users/{id}/permission:
     parameters:
       - name: id
@@ -3176,6 +3366,78 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /auth/complete-signup:
+    post:
+      tags: [auth]
+      summary: Finish Google sign-up (Lengkapi profil)
+      operationId: postauth_complete_signup
+      security: []
+      description: >-
+        Spends the single-use sign-up ticket and creates the parent, Google identity, consent rows (channel google_signup) and first child in one transaction. 401 TICKET_INVALID, 409 TICKET_USED or ACCOUNT_EXISTS, 403 FEATURE_DISABLED.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CompleteSignupRequest" }
+      responses:
+        "201":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthSession" }
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthError" }
+  /auth/google:
+    post:
+      tags: [auth]
+      summary: Sign in or start sign-up with a Google ID token
+      operationId: postauth_google
+      security: []
+      description: >-
+        200 with a session (linked=true when Google was just auto-linked to a verified email account), or 200 with needs_profile and a 15-minute sign-up ticket. 409 NEEDS_PASSWORD_TO_LINK (with link_ticket) when the email matches an account whose email was never proven; 409 GOOGLE_EMAIL_IN_USE; 401 GOOGLE_TOKEN_INVALID or GOOGLE_EMAIL_UNVERIFIED; 403 FEATURE_DISABLED; 503 GOOGLE_NOT_CONFIGURED.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [id_token], properties: { id_token: { type: string } } }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { oneOf: [ { $ref: "#/components/schemas/AuthSession" }, { $ref: "#/components/schemas/GoogleNeedsProfile" } ] }
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthError" }
+  /auth/google/link:
+    post:
+      tags: [auth]
+      summary: Link Google to an existing account by confirming its password
+      operationId: postauth_google_link
+      security: []
+      description: >-
+        Completes PRD R2.4. 401 INVALID_CREDENTIAL keeps the ticket usable; 429 LOCKED after repeated failures; 409 TICKET_USED.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [link_ticket, password], properties: { link_ticket: { type: string }, password: { type: string } } }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthSession" }
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthError" }
   /auth/login:
     post:
       tags: [auth]
@@ -3212,6 +3474,30 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /auth/reauth:
+    post:
+      tags: [auth]
+      summary: Confirm the signed-in parent before a sensitive action
+      operationId: postauth_reauth
+      security: [{ bearerAuth: [] }]
+      description: >-
+        Send the token as X-Reauth-Token. 401 INVALID_CREDENTIAL; 429 LOCKED after 5 failures.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { password: { type: string }, id_token: { type: string } }, description: "One of password or id_token (must be the linked Google account)." }
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { type: object, required: [reauth_token, expires_in], properties: { reauth_token: { type: string }, expires_in: { type: integer, example: 300 } } }
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthError" }
   /auth/refresh-token:
     post:
       tags: [auth]
@@ -5144,12 +5430,113 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /user/login-methods:
+    get:
+      tags: [users]
+      summary: List the signed-in parent's sign-in methods
+      operationId: getuser_login_methods
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/LoginMethod" } } } }
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthError" }
+  /user/login-methods/google:
+    post:
+      tags: [users]
+      summary: Link a Google account (Keamanan akun)
+      operationId: postuser_login_methods_google
+      security: [{ bearerAuth: [] }]
+      description: >-
+        409 GOOGLE_ACCOUNT_IN_USE or GOOGLE_ALREADY_LINKED; 403 FEATURE_DISABLED.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [id_token], properties: { id_token: { type: string } } }
+      responses:
+        "204":
+          description: Success
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthError" }
+  /user/login-methods/{provider}:
+    parameters:
+      - name: provider
+        in: path
+        required: true
+        schema: { type: string, enum: [password, google] }
+    delete:
+      tags: [users]
+      summary: Remove a sign-in method (needs X-Reauth-Token)
+      operationId: deleteuser_login_methods_provider
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: X-Reauth-Token
+          in: header
+          required: false
+          schema: { type: string }
+          description: Token from POST /auth/reauth, valid 5 minutes.
+      description: >-
+        401 REAUTH_REQUIRED; 409 LAST_LOGIN_METHOD.
+      responses:
+        "204":
+          description: Success
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthError" }
+  /user/password:
+    post:
+      tags: [users]
+      summary: Create or change the password
+      operationId: postuser_password
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: X-Reauth-Token
+          in: header
+          required: false
+          schema: { type: string }
+          description: Token from POST /auth/reauth, valid 5 minutes.
+      description: >-
+        Creating the first password needs no re-auth; changing an existing one needs X-Reauth-Token.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [new_password], properties: { new_password: { type: string, minLength: 8, maxLength: 72 } } }
+      responses:
+        "204":
+          description: Success
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthError" }
   /user/me:
     delete:
       tags: [users]
       summary: Delete user me
       operationId: deleteuser_me
       security: [{ bearerAuth: [] }]
+      description: >-
+        While the google_login flag is on, requires X-Reauth-Token from
+        POST /auth/reauth (401 REAUTH_REQUIRED otherwise).
+      parameters:
+        - name: X-Reauth-Token
+          in: header
+          required: false
+          schema: { type: string }
+          description: Token from POST /auth/reauth, valid 5 minutes.
       responses:
         "2XX":
           description: Success

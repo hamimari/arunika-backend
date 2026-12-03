@@ -386,14 +386,10 @@ func TestSignup_Success(t *testing.T) {
 	gormDB, mock := setupMockDB(t)
 	svc := NewAuthService(gormDB, nil)
 
-	// FindUserByEmail → empty (email not taken)
-	emptyRows := sqlmock.NewRows([]string{
-		"id", "name", "phone_number", "email_address", "password",
-		"address", "city", "created_at", "updated_at", "is_deleted",
-	})
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "parents" WHERE email_address = $1 ORDER BY "parents"."id" LIMIT $2`)).
-		WithArgs("new@example.com", 1).
-		WillReturnRows(emptyRows)
+	// EmailTaken → 0 (email not taken)
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT count(*) FROM "parents" WHERE lower(email_address) = lower($1)`)).
+		WithArgs("new@example.com").
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 
 	// FindUserByPhoneNumber → empty (phone not taken)
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "parents" WHERE phone_number = $1 ORDER BY "parents"."id" LIMIT $2`)).
@@ -430,21 +426,12 @@ func TestSignup_EmailAlreadyTaken(t *testing.T) {
 	gormDB, mock := setupMockDB(t)
 	svc := NewAuthService(gormDB, nil)
 
-	hashedPwd, _ := bcrypt.GenerateFromPassword([]byte("password"), bcrypt.MinCost)
-	existingID := uuid.New()
-	now := time.Now()
+	// A case variant of an existing address counts as taken.
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT count(*) FROM "parents" WHERE lower(email_address) = lower($1)`)).
+		WithArgs("Taken@Example.com").
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 
-	rows := sqlmock.NewRows([]string{
-		"id", "name", "phone_number", "email_address", "password",
-		"address", "city", "created_at", "updated_at", "is_deleted",
-	}).AddRow(existingID, "Existing", "081", "taken@example.com", string(hashedPwd),
-		"Jl.", "Jakarta", now, now, false)
-
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "parents" WHERE email_address = $1 ORDER BY "parents"."id" LIMIT $2`)).
-		WithArgs("taken@example.com", 1).
-		WillReturnRows(rows)
-
-	req := models.Parent{EmailAddress: "taken@example.com"}
+	req := models.Parent{EmailAddress: "Taken@Example.com"}
 	_, err := svc.Signup(req)
 
 	assert.Error(t, err)
@@ -460,12 +447,9 @@ func TestSignup_PhoneAlreadyTaken(t *testing.T) {
 	existingID := uuid.New()
 	now := time.Now()
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "parents" WHERE email_address = $1 ORDER BY "parents"."id" LIMIT $2`)).
-		WithArgs("new@example.com", 1).
-		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "name", "phone_number", "email_address", "password",
-			"address", "city", "created_at", "updated_at", "is_deleted",
-		}))
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT count(*) FROM "parents" WHERE lower(email_address) = lower($1)`)).
+		WithArgs("new@example.com").
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 
 	phoneRows := sqlmock.NewRows([]string{
 		"id", "name", "phone_number", "email_address", "password",
@@ -498,9 +482,9 @@ func TestCheckAvailability_BothAvailable(t *testing.T) {
 		})
 	}
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "parents" WHERE email_address = $1 ORDER BY "parents"."id" LIMIT $2`)).
-		WithArgs("free@example.com", 1).
-		WillReturnRows(emptyRows())
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT count(*) FROM "parents" WHERE lower(email_address) = lower($1)`)).
+		WithArgs("free@example.com").
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "parents" WHERE phone_number = $1 ORDER BY "parents"."id" LIMIT $2`)).
 		WithArgs("080000", 1).
 		WillReturnRows(emptyRows())
@@ -525,9 +509,9 @@ func TestCheckAvailability_BothTaken(t *testing.T) {
 		}).AddRow(uuid.New(), "Existing", phone, email, "hash", "Jl.", "Jakarta", now, now, false)
 	}
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "parents" WHERE email_address = $1 ORDER BY "parents"."id" LIMIT $2`)).
-		WithArgs("taken@example.com", 1).
-		WillReturnRows(takenRow("taken@example.com", "081999"))
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT count(*) FROM "parents" WHERE lower(email_address) = lower($1)`)).
+		WithArgs("taken@example.com").
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "parents" WHERE phone_number = $1 ORDER BY "parents"."id" LIMIT $2`)).
 		WithArgs("081999", 1).
 		WillReturnRows(takenRow("taken@example.com", "081999"))

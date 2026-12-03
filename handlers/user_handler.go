@@ -13,12 +13,14 @@ import (
 )
 
 type UpdateUserRequest struct {
-	ID           uuid.UUID     `json:"id" binding:"required"`
-	Name         string        `json:"name" binding:"required"`
-	PhoneNumber  string        `json:"phone_number" binding:"required"`
+	ID   uuid.UUID `json:"id" binding:"required"`
+	Name string    `json:"name" binding:"required"`
+	// Optional, matching sign-up: accounts created without them must still
+	// be able to edit their profile.
+	PhoneNumber  string        `json:"phone_number"`
 	EmailAddress string        `json:"email_address" binding:"required"`
-	Address      string        `json:"address" binding:"required"`
-	City         string        `json:"city" binding:"required"`
+	Address      string        `json:"address"`
+	City         string        `json:"city"`
 	Child        []UpdateChild `json:"child" binding:"required"`
 }
 
@@ -35,6 +37,7 @@ type UserHandler struct {
 	authService     *services.AuthService
 	consentService  *services.ConsentService
 	cartService     *services.CartService
+	loginMethods    *services.LoginMethodsService
 }
 
 // WithCart reports cart_enabled on the profile.
@@ -65,6 +68,13 @@ type userResponse struct {
 
 // WithConsent enables the consent_required flag on the profile and the
 // POST /user/consent endpoint.
+// WithReauth makes account deletion ask for a fresh sign-in (PRD R7.1)
+// while google_login is on.
+func (h *UserHandler) WithReauth(lm *services.LoginMethodsService) *UserHandler {
+	h.loginMethods = lm
+	return h
+}
+
 func (h *UserHandler) WithConsent(cs *services.ConsentService) *UserHandler {
 	h.consentService = cs
 	return h
@@ -124,6 +134,13 @@ func (h *UserHandler) DeleteAccount(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid user id"})
 		return
+	}
+
+	if h.loginMethods != nil {
+		if err := h.loginMethods.RequireReauthForDeletion(c.GetHeader(ReauthHeader), userID); err != nil {
+			writeAuthError(c, err)
+			return
+		}
 	}
 
 	if err := h.deletionService.DeleteAccount(userID); err != nil {

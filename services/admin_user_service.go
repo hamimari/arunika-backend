@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"strings"
 	"time"
 )
 
@@ -31,12 +32,16 @@ type AdminUserDetail struct {
 	Payments     []models.UserSubscription `json:"payment_history"`
 }
 
-// ListUsers returns paginated users with optional name/email search.
+// ListUsers returns paginated users with optional search: a user ID matches
+// exactly, anything else matches name or email.
 func (s *AdminUserService) ListUsers(search string, page, perPage int) ([]models.Parent, int64, error) {
 	var users []models.Parent
 	var total int64
 	q := s.db.Model(&models.Parent{}).Where("is_deleted = false")
-	if search != "" {
+	search = strings.TrimSpace(search)
+	if id, err := uuid.Parse(search); err == nil {
+		q = q.Where("id = ?", id)
+	} else if search != "" {
 		q = q.Where("name ILIKE ? OR email_address ILIKE ?", "%"+search+"%", "%"+search+"%")
 	}
 	q.Count(&total)

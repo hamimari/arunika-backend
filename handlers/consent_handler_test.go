@@ -62,8 +62,8 @@ func TestAuthHandler_SignUp_WithConsent_InsertsConsentRowsWithAccount(t *testing
 		"id", "name", "phone_number", "email_address", "password",
 		"address", "city", "created_at", "updated_at", "is_deleted",
 	}
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "parents" WHERE email_address = $1`)).
-		WillReturnRows(sqlmock.NewRows(parentCols))
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT count(*) FROM "parents" WHERE lower(email_address) = lower($1)`)).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "parents" WHERE phone_number = $1`)).
 		WillReturnRows(sqlmock.NewRows(parentCols))
 	mock.ExpectBegin()
@@ -74,6 +74,8 @@ func TestAuthHandler_SignUp_WithConsent_InsertsConsentRowsWithAccount(t *testing
 	mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO "user_consents"`)).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).
 			AddRow(uuid.New()).AddRow(uuid.New()).AddRow(uuid.New()))
+	mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO "user_identities"`)).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
 	mock.ExpectCommit()
 
 	postSignup(h, `, "consent": {"terms_version": "2026-10-01", "privacy_version": "2026-10-01", "parental_version": "2026-10-01"}`)
