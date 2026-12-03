@@ -92,11 +92,22 @@ type NatureAdminService struct {
 	audit *AuditService
 	audio AudioChecker
 	store *nature.DBStore
-	now   func() time.Time
+	// providers returns the recognition providers an evaluation run may use.
+	// It comes from the app-side service, so both sides always have the same
+	// adapters wired.
+	providers func() map[string]nature.Provider
+	// fetchImage downloads an evaluation photo; tests replace it with a local
+	// source, since the real one only accepts public https URLs.
+	fetchImage func(ctx context.Context, url string) (nature.Image, error)
+	now        func() time.Time
 }
 
 func NewNatureAdminService(db *gorm.DB, audit *AuditService, audio AudioChecker, ns *NatureService) *NatureAdminService {
 	s := &NatureAdminService{db: db, audit: audit, audio: audio, store: &nature.DBStore{DB: db}, now: time.Now}
+	if ns != nil {
+		s.providers = ns.Providers
+	}
+	s.fetchImage = s.fetchImageHTTP
 	return s
 }
 
@@ -1094,3 +1105,11 @@ func (s *NatureAdminService) Curate(adminID uuid.UUID, provider, taxonKey string
 
 // SetAudioChecker replaces the recording checker (tests use a fake).
 func (s *NatureAdminService) SetAudioChecker(a AudioChecker) { s.audio = a }
+
+// SetProviders replaces the provider set an evaluation run uses (tests).
+func (s *NatureAdminService) SetProviders(f func() map[string]nature.Provider) { s.providers = f }
+
+// SetImageFetcher replaces the evaluation photo downloader (tests).
+func (s *NatureAdminService) SetImageFetcher(f func(ctx context.Context, url string) (nature.Image, error)) {
+	s.fetchImage = f
+}
