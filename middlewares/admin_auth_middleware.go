@@ -80,6 +80,8 @@ func AdminAuthMiddleware(rdb *redis.Client) gin.HandlerFunc {
 
 		c.Set("adminID", claims["sub"])
 		c.Set("adminEmail", claims["email"])
+		sid, _ := claims["sid"].(string)
+		c.Set("sid", sid)
 		c.Set("jti", jti)
 		c.Set("exp", time.Unix(int64(expFloat), 0))
 		c.Next()

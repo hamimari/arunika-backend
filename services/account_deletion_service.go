@@ -41,8 +41,27 @@ func (s *AccountDeletionService) DeleteAccount(userID uuid.UUID) error {
 		}
 
 		if len(childIDs) > 0 {
-			if err := tx.Where("child_id IN ?", childIDs).Delete(&models.GrowthRecord{}).Error; err != nil {
-				return fmt.Errorf("delete growth records: %w", err)
+			if err := tx.Where("child_id IN ?", childIDs).Delete(&models.GrowthMeasurement{}).Error; err != nil {
+				return fmt.Errorf("delete growth measurements: %w", err)
+			}
+			if err := tx.Where("child_id IN ?", childIDs).Delete(&models.LetterProgress{}).Error; err != nil {
+				return fmt.Errorf("delete letter progress: %w", err)
+			}
+			if err := tx.Where("child_id IN ?", childIDs).Delete(&models.AngkaQuestionResult{}).Error; err != nil {
+				return fmt.Errorf("delete angka results: %w", err)
+			}
+			if err := tx.Where("child_id IN ?", childIDs).Delete(&models.AngkaTracingProgress{}).Error; err != nil {
+				return fmt.Errorf("delete angka tracing: %w", err)
+			}
+			if err := tx.Where("child_id IN ?", childIDs).Delete(&models.AngkaChildSettings{}).Error; err != nil {
+				return fmt.Errorf("delete angka settings: %w", err)
+			}
+			// Progress first: it points at the current session.
+			if err := tx.Where("child_id IN ?", childIDs).Delete(&models.AngkaLevelProgress{}).Error; err != nil {
+				return fmt.Errorf("delete angka progress: %w", err)
+			}
+			if err := tx.Where("child_id IN ?", childIDs).Delete(&models.AngkaSession{}).Error; err != nil {
+				return fmt.Errorf("delete angka sessions: %w", err)
 			}
 		}
 		if err := tx.Where("parent_id = ?", userID).Delete(&models.Children{}).Error; err != nil {

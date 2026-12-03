@@ -31,6 +31,7 @@ type PremiumPackage struct {
 	// strike price (filled per request by StrikePriceService).
 	StrikeOverride
 	StrikeDisplay
+	PlaySync
 }
 
 func (PremiumPackage) TableName() string {

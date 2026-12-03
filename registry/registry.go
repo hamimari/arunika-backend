@@ -1,7 +1,10 @@
 package registry
 
 import (
+	"os"
+
 	"arunika_backend/services"
+	"arunika_backend/storage"
 	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 )
@@ -27,21 +30,48 @@ type ServiceRegistry struct {
 	NotificationService    *services.NotificationService
 	GrowthService          *services.GrowthService
 	PremiumPackService     *services.PremiumPackService
+	PlayPriceSyncService   *services.PlayPriceSyncService
 	ProductService         *services.ProductService
 	EntitlementService     *services.EntitlementService
 	OrderService           *services.OrderService
+	CartService            *services.CartService
 	FeatureFlagService     *services.FeatureFlagService
 	StrikePriceService     *services.StrikePriceService
 	AccountDeletionService *services.AccountDeletionService
 	ConsentService         *services.ConsentService
+	AuditService           *services.AuditService
+	AdminRoleService       *services.AdminRoleService
+	AssetService           *services.AssetService
+	HurufService           *services.HurufService
+	HurufAdminService      *services.HurufAdminService
+	AngkaService           *services.AngkaService
+	AngkaAdminService      *services.AngkaAdminService
+	// MediaLocalDir is set when media are stored on local disk (dev, e2e)
+	// and served by the API under /media.
+	MediaLocalDir string
+	// MediaUploadsEnabled turns on POST /admin/assets
+	// (MEDIA_UPLOADS_ENABLED=true). Off by default: media are https URLs
+	// entered in the backoffice and stored in the content JSON.
+	MediaUploadsEnabled bool
 }
 
 func NewServiceRegistry(db *gorm.DB, redis *redis.Client) *ServiceRegistry {
 	notificationSvc := services.NewNotificationService(db)
 	entitlementSvc := services.NewEntitlementService(db)
 	strikeSvc := services.NewStrikePriceService(db)
-	productSvc := services.NewProductService(db).WithStrikePricing(strikeSvc)
+	playSyncSvc := services.NewPlayPriceSyncService(db, services.NewFeatureFlagService(db),
+		services.NewPlayCatalogService(services.NewGooglePlayVerifier()))
+	productSvc := services.NewProductService(db).WithStrikePricing(strikeSvc).WithPlaySync(playSyncSvc)
 	orderSvc := services.NewOrderService(db, productSvc)
+	featureFlagSvc := services.NewFeatureFlagService(db)
+	mediaCfg := storage.ConfigFromEnv()
+	store := storage.MustNew(mediaCfg)
+	mediaDir := ""
+	if mediaCfg.Driver == storage.DriverLocal {
+		mediaDir = mediaCfg.LocalDir
+	}
+	auditSvc := services.NewAuditService(db)
+	assetSvc := services.NewAssetService(db, store, auditSvc)
 	return &ServiceRegistry{
 		DB:                     db,
 		AuthService:            services.NewAuthService(db, redis),
@@ -59,16 +89,27 @@ func NewServiceRegistry(db *gorm.DB, redis *redis.Client) *ServiceRegistry {
 		TracingService:         services.NewTracingService(db),
 		CountingService:        services.NewCountingService(db),
 		BadgeService:           services.NewBadgeService(db),
-		PaymentService:         services.NewPaymentService(db, entitlementSvc),
+		PaymentService:         services.NewPaymentService(db, entitlementSvc).WithNotifications(notificationSvc),
 		NotificationService:    notificationSvc,
 		GrowthService:          services.NewGrowthService(db),
-		PremiumPackService:     services.NewPremiumPackService(db, orderSvc).WithStrikePricing(strikeSvc),
+		PremiumPackService:     services.NewPremiumPackService(db, orderSvc).WithStrikePricing(strikeSvc).WithPlaySync(playSyncSvc),
+		PlayPriceSyncService:   playSyncSvc,
 		ProductService:         productSvc,
 		EntitlementService:     entitlementSvc,
 		OrderService:           orderSvc,
-		FeatureFlagService:     services.NewFeatureFlagService(db),
+		FeatureFlagService:     featureFlagSvc,
+		CartService:            services.NewCartService(db, entitlementSvc, strikeSvc, featureFlagSvc),
 		StrikePriceService:     strikeSvc,
 		AccountDeletionService: services.NewAccountDeletionService(db),
 		ConsentService:         services.NewConsentService(db),
+		AuditService:           auditSvc,
+		AdminRoleService:       services.NewAdminRoleService(db, auditSvc),
+		AssetService:           assetSvc,
+		HurufService:           services.NewHurufService(db, assetSvc, entitlementSvc),
+		HurufAdminService:      services.NewHurufAdminService(db, assetSvc, auditSvc),
+		AngkaService:           services.NewAngkaService(db, assetSvc, entitlementSvc),
+		AngkaAdminService:      services.NewAngkaAdminService(db, assetSvc, auditSvc),
+		MediaLocalDir:          mediaDir,
+		MediaUploadsEnabled:    os.Getenv("MEDIA_UPLOADS_ENABLED") == "true",
 	}
 }

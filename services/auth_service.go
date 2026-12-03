@@ -40,12 +40,17 @@ var ErrRefreshTokenInvalid = errors.New("invalid or expired refresh token")
 // issueTokens mints an access/refresh token pair and persists the refresh
 // token with a fresh expiry.
 func (s *AuthService) issueTokens(userId, email string) (string, string, error) {
-	token, refreshToken, err := utils.GenerateJWT(userId, email)
+	// The refresh token row's id doubles as the session id in the access
+	// token, so logout can find the row without the token carrying the
+	// refresh token itself.
+	sessionID := uuid.New()
+	token, refreshToken, err := utils.GenerateJWT(userId, email, sessionID.String())
 	if err != nil {
 		return "", "", err
 	}
 
 	refreshTokenEntity := models.RefreshToken{
+		BaseModel: models.BaseModel{ID: sessionID},
 		UserId:    userId,
 		Token:     refreshToken,
 		ExpiresAt: time.Now().Add(SessionLifetime),
@@ -155,20 +160,35 @@ func (s *AuthService) CheckAvailability(email, phone string) (emailTaken bool, p
 	return emailTaken, phoneTaken, nil
 }
 
+// ValidateCredentials checks an email/password pair. After LoginMaxFailures
+// wrong attempts on one email it returns ErrLoginLocked for
+// LoginLockoutWindow, even for the right password.
 func (s *AuthService) ValidateCredentials(email string, password string) (*models.Parent, error) {
+	lockout := loginLockout{rdb: s.redis, scope: "user"}
+	if lockout.locked(email) {
+		return nil, ErrLoginLocked
+	}
 	user, _ := models.FindUserByEmail(s.db, email)
 	if user == nil || user.IsDeleted || !models.CheckPassword(user.Password, password) {
+		lockout.fail(email)
 		return nil, errors.New("invalid credential")
 	}
+	lockout.reset(email)
 	return user, nil
 }
 
-func (s *AuthService) Logout(ctx *gin.Context, token string, jti string, exp time.Time) error {
-	err := models.DeleteByToken(s.db, token)
-	if err != nil {
-		return errors.New("token not found")
+// Logout ends the session the access token belongs to: it deletes that
+// session's refresh token (sessionID is the token's sid claim) and
+// blacklists the access token itself until it expires.
+//
+// An access token minted before sessions had an id (empty sessionID) is
+// still revoked; its refresh token lapses on its own.
+func (s *AuthService) Logout(ctx *gin.Context, userID, sessionID, jti string, exp time.Time) error {
+	if sessionID != "" {
+		if err := models.DeleteRefreshTokenByID(s.db, sessionID, userID); err != nil {
+			return errors.New("token not found")
+		}
 	}
-
 	return s.RevokeToken(ctx, jti, exp)
 }
 

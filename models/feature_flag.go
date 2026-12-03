@@ -8,6 +8,8 @@ const (
 	// FeatureFlagAlternativeBilling gates the Midtrans checkout (V58). Off
 	// unless explicitly enabled — see IsEnabled.
 	FeatureFlagAlternativeBilling = "alternative_billing"
+	// FeatureFlagPlayPriceSync gates writing prices to Google Play (V74).
+	FeatureFlagPlayPriceSync = "play_price_sync"
 )
 
 // FeatureFlag is a remote on/off switch for an app feature (see V44).

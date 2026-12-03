@@ -49,7 +49,756 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    GrowthNotFound:
+      description: The child is not the caller's, or the measurement is not that child's (indistinguishable from missing).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/GrowthError" }
+    GrowthInvalid:
+      description: The measurement cannot be stored.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/GrowthError" }
+    GrowthMeasurement:
+      description: The measurement
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: "#/components/schemas/GrowthMeasurement" }
+    PremiumRequired:
+      description: The letter needs an active Akses Premium subscription (code PREMIUM_REQUIRED).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/GrowthError" }
+    HurufNotFound:
+      description: Unknown, unpublished or hidden letter, or a child that is not the caller's (indistinguishable from missing).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/GrowthError" }
+    HurufInvalid:
+      description: Invalid progress (code INVALID_SCORE).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/GrowthError" }
+    HurufAdminError:
+      description: >-
+        Client error. 403 ROLE_REQUIRED (publisher-only action), 404
+        LETTER_NOT_FOUND / VERSION_NOT_FOUND / ADMIN_NOT_FOUND, 409
+        DRAFT_CONFLICT / LAST_PUBLISHER, 422 VALIDATION_FAILED (with fields),
+        INVALID_ORDER, INVALID_ROLE or INVALID_ASSET.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: { type: string }
+              code: { type: string }
+              fields:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    path: { type: string, example: dengar.word_audio_id }
+                    code: { type: string, enum: [REQUIRED, TOO_LONG, INVALID, NOT_FOUND, WRONG_KIND, INVALID_PATH, ORDER_INVALID] }
+    HurufDraft:
+      description: The draft
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                allOf:
+                  - { $ref: "#/components/schemas/HurufAdminLetter" }
+                  - type: object
+                    properties:
+                      draft: { $ref: "#/components/schemas/HurufContent" }
+                      draft_rev: { type: integer }
+                      assets: { type: object, additionalProperties: { $ref: "#/components/schemas/Asset" } }
+    HurufPublished:
+      description: The new version
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: object
+                properties:
+                  version: { type: integer }
+                  published_at: { type: string, format: date-time }
+    Asset:
+      description: The asset
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: "#/components/schemas/Asset" }
+    AngkaNotFound:
+      description: >-
+        Unknown, unpublished or hidden number or level, an unknown session, or
+        a child that is not the caller's (indistinguishable from missing).
+        Codes NUMBER_NOT_FOUND, LEVEL_NOT_FOUND, SESSION_NOT_FOUND, CHILD_NOT_FOUND.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/GrowthError" }
+    AngkaLevelLocked:
+      description: The level's prerequisite is not completed by the child (code LEVEL_LOCKED).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/GrowthError" }
+    AngkaInvalid:
+      description: >-
+        INVALID_TRY (a try that doesn't fit the session: a different answer for
+        a recorded try, a skipped try, a try after a correct one, a wrong try
+        after 50 wrong ones, or on a completed session) or SESSION_INCOMPLETE.
+        A question stays open until it is answered correctly.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/GrowthError" }
+    AngkaAdminError:
+      description: >-
+        Client error. 403 ROLE_REQUIRED (publisher-only action), 404
+        OBJECT_NOT_FOUND / NUMBER_NOT_FOUND / LEVEL_NOT_FOUND / VERSION_NOT_FOUND,
+        409 DRAFT_CONFLICT / OBJECT_IN_USE / OBJECT_LAST_IN_LEVEL / LEVEL_IN_USE,
+        422 VALIDATION_FAILED (with fields) or INVALID_ORDER.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: { type: string }
+              code: { type: string }
+              fields:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    path: { type: string, example: range.max, description: "The draft field; numbers.N names a number without published audio" }
+                    code:
+                      type: string
+                      enum: [REQUIRED, TOO_LONG, TOO_LARGE, NOT_TRANSPARENT, NOT_FOUND, WRONG_KIND, INVALID_URL,
+                             NOT_PUBLISHED, OUT_OF_RANGE, LESS_THAN_MIN, INVALID, GREATER_THAN_THREE, LESS_THAN_TWO,
+                             GREATER_THAN_QUESTIONS, CYCLE, NUMBER_AUDIO_MISSING]
+    AngkaObjectDraft:
+      description: The object draft
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                allOf:
+                  - { $ref: "#/components/schemas/AngkaAdminObject" }
+                  - type: object
+                    properties:
+                      draft: { $ref: "#/components/schemas/AngkaObjectContent" }
+                      draft_rev: { type: integer }
+                      assets: { type: object, additionalProperties: { $ref: "#/components/schemas/Asset" } }
+    AngkaNumberDraft:
+      description: The number draft
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: "#/components/schemas/AngkaAdminNumber" }
+    AngkaLevelDraft:
+      description: The level draft
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                allOf:
+                  - { $ref: "#/components/schemas/AngkaAdminLevel" }
+                  - type: object
+                    properties:
+                      draft: { $ref: "#/components/schemas/AngkaLevelContent" }
+                      draft_rev: { type: integer }
   schemas:
+    HurufStroke:
+      type: object
+      properties:
+        order: { type: integer, minimum: 1 }
+        label: { type: string }
+        path: { type: string, description: "One subpath of absolute M/L/Q/C on the 0..300 grid", example: "M150 30 L70 260" }
+    HurufContent:
+      type: object
+      description: A letter's editable content (draft and published versions share this shape).
+      properties:
+        upper: { type: string }
+        lower: { type: string }
+        kenali:
+          type: object
+          properties:
+            word: { type: string, maxLength: 20 }
+            highlight: { type: array, items: { type: integer } }
+            image_asset_id: { type: string, format: uuid, nullable: true }
+            image_url: { type: string, description: "External https URL, used when image_asset_id is null" }
+        dengar:
+          type: object
+          properties:
+            letter_audio_id: { type: string, format: uuid, nullable: true }
+            word_audio_id: { type: string, format: uuid, nullable: true }
+            letter_audio_url: { type: string, description: "External https URL, used when letter_audio_id is null" }
+            word_audio_url: { type: string, description: "External https URL, used when word_audio_id is null" }
+        tebalkan: { $ref: "#/components/schemas/HurufTebalkan" }
+        feedback: { $ref: "#/components/schemas/HurufFeedback" }
+    HurufTebalkan:
+      type: object
+      properties:
+        grid: { type: integer, example: 300 }
+        lower_required: { type: boolean }
+        upper: { type: array, items: { $ref: "#/components/schemas/HurufStroke" } }
+        lower: { type: array, items: { $ref: "#/components/schemas/HurufStroke" } }
+    HurufFeedback:
+      type: object
+      properties:
+        success: { type: string, example: "Keren! Huruf A rapi!" }
+        retry: { type: string, example: "Belum pas, ayo lagi!" }
+        hint: { type: string }
+    HurufLetter:
+      type: object
+      description: Letter content as the app renders it, assets resolved to URLs.
+      properties:
+        id: { type: string, format: uuid }
+        version: { type: integer }
+        upper: { type: string }
+        lower: { type: string }
+        kenali:
+          type: object
+          properties:
+            word: { type: string }
+            highlight: { type: array, items: { type: integer } }
+            image_url: { type: string }
+        dengar:
+          type: object
+          properties:
+            letter_audio_url: { type: string }
+            word_audio_url: { type: string }
+        tebalkan: { $ref: "#/components/schemas/HurufTebalkan" }
+        feedback: { $ref: "#/components/schemas/HurufFeedback" }
+    HurufManifest:
+      type: object
+      properties:
+        premium: { type: boolean }
+        letters:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string, format: uuid }
+              upper: { type: string }
+              lower: { type: string }
+              word: { type: string }
+              image_url: { type: string }
+              is_free: { type: boolean }
+              locked: { type: boolean }
+              version: { type: integer }
+        tracing_thresholds:
+          type: object
+          properties:
+            radius: { type: number, example: 22 }
+            coverage: { type: number, example: 0.8 }
+            accuracy: { type: number, example: 0.85 }
+            direction: { type: number, example: 0.7 }
+            start_tolerance: { type: number, example: 30 }
+            max_failures: { type: integer, example: 3 }
+    HurufProgress:
+      type: object
+      properties:
+        letter_id: { type: string, format: uuid }
+        kenali_done: { type: boolean }
+        dengar_done: { type: boolean }
+        tebalkan_done: { type: boolean }
+        best_score: { type: number, nullable: true, minimum: 0, maximum: 1 }
+        attempts: { type: integer }
+        updated_at: { type: string, format: date-time }
+    HurufProgressUpdate:
+      type: object
+      properties:
+        kenali_done: { type: boolean }
+        dengar_done: { type: boolean }
+        tebalkan_done: { type: boolean }
+        score: { type: number, minimum: 0, maximum: 1 }
+        attempt: { type: boolean, description: Count one tracing attempt }
+    HurufAdminLetter:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        upper: { type: string }
+        lower: { type: string }
+        sort_order: { type: integer }
+        is_free: { type: boolean }
+        status: { type: string, enum: [draft, published, hidden] }
+        has_unpublished_changes: { type: boolean }
+        version: { type: integer, nullable: true }
+        word: { type: string }
+        image_url: { type: string }
+        audio_count: { type: integer }
+        stroke_count: { type: integer }
+        updated_by: { type: string }
+        updated_at: { type: string, format: date-time }
+    Asset:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [image, audio] }
+        url: { type: string }
+        sha256: { type: string }
+        mime: { type: string }
+        bytes: { type: integer }
+        width: { type: integer, nullable: true }
+        height: { type: integer, nullable: true }
+        duration_ms: { type: integer, nullable: true }
+        has_alpha: { type: boolean, nullable: true, description: "Images: whether any pixel is see-through (null for images uploaded before it was recorded)" }
+        original_name: { type: string }
+        created_at: { type: string, format: date-time }
+    AuditEntry:
+      type: object
+      properties:
+        id: { type: integer }
+        admin_id: { type: string, format: uuid }
+        admin_email: { type: string }
+        action: { type: string, example: publish }
+        entity_type: { type: string, example: letter }
+        entity_id: { type: string }
+        before: { nullable: true }
+        after: { nullable: true }
+        created_at: { type: string, format: date-time }
+    AdminRole:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        role: { type: string, enum: [editor, publisher] }
+    GrowthError:
+      type: object
+      properties:
+        error: { type: string }
+        code:
+          type: string
+          enum: [CHILD_NOT_FOUND, MEASUREMENT_NOT_FOUND, CLIENT_ID_CONFLICT, PROFILE_INCOMPLETE, DATE_OUT_OF_RANGE, VALUE_REQUIRED, INVALID_VALUE, INVALID_POSITION, OUTLIER_NEEDS_CONFIRM]
+        indicators:
+          description: For OUTLIER_NEEDS_CONFIRM, the implausible indicators.
+          type: array
+          items: { type: string, enum: [hfa, wfa] }
+    GrowthMeasurementCreate:
+      type: object
+      required: [measured_on, position]
+      properties:
+        client_id: { type: string, format: uuid, description: Idempotency key; a retry returns the existing row. }
+        measured_on: { type: string, format: date }
+        height_cm: { type: [number, "null"], description: "One decimal. Height or weight, or both." }
+        weight_kg: { type: [number, "null"] }
+        position: { type: string, enum: [standing, recumbent] }
+        confirm_outlier: { type: boolean, default: false, description: Store a value outside WHO flag limits. }
+    GrowthMeasurementUpdate:
+      type: object
+      properties:
+        measured_on: { type: string, format: date }
+        height_cm: { type: [number, "null"] }
+        weight_kg: { type: [number, "null"] }
+        position: { type: string, enum: [standing, recumbent] }
+        confirm_outlier: { type: boolean, default: false }
+    GrowthIndicator:
+      type: [object, "null"]
+      description: Null when the measurement has no value for this indicator. z is internal; the app never shows it.
+      properties:
+        z: { type: [number, "null"], description: Null past 60 months. }
+        category:
+          type: string
+          enum: [severely_stunted, stunted, normal, tall, severely_underweight, underweight, risk_overweight, out_of_range]
+    GrowthMeasurement:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        client_id: { type: [string, "null"], format: uuid }
+        measured_on: { type: string, format: date }
+        height_cm: { type: [number, "null"] }
+        weight_kg: { type: [number, "null"] }
+        position: { type: string, enum: [standing, recumbent] }
+        age_days: { type: integer }
+        age_label: { type: string, examples: ["3 tahun 2 bulan"] }
+        hfa: { $ref: "#/components/schemas/GrowthIndicator" }
+        wfa: { $ref: "#/components/schemas/GrowthIndicator" }
+        flagged: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    GrowthLatestValue:
+      type: [object, "null"]
+      properties:
+        value: { type: number }
+        category: { type: [string, "null"] }
+        measured_on: { type: string, format: date }
+        delta_from_previous: { type: number, description: Omitted when there is no earlier value. }
+    GrowthSummary:
+      type: object
+      properties:
+        profile_complete: { type: boolean, description: False when the child's birth date or sex is missing or unrecognized. }
+        child:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+            sex: { type: string, enum: [male, female, ""] }
+            birth_date: { type: string }
+            age_label: { type: string }
+            over_60_months: { type: boolean }
+        latest_height: { $ref: "#/components/schemas/GrowthLatestValue" }
+        latest_weight: { $ref: "#/components/schemas/GrowthLatestValue" }
+        measurements:
+          type: array
+          items: { $ref: "#/components/schemas/GrowthMeasurement" }
+    GrowthMetrics:
+      type: object
+      properties:
+        days: { type: integer }
+        active_parents: { type: integer }
+        activated_parents: { type: integer }
+        activation_rate: { type: number }
+        habit_rate: { type: number }
+        created_measurements: { type: integer }
+        corrections_per_100: { type: number }
+        outlier_confirmed_share: { type: number }
+        category_distribution:
+          type: object
+          properties:
+            hfa: { type: object, additionalProperties: { type: integer } }
+            wfa: { type: object, additionalProperties: { type: integer } }
+    AngkaRange:
+      type: object
+      properties:
+        min: { type: integer, minimum: 1, maximum: 20 }
+        max: { type: integer, minimum: 1, maximum: 20 }
+    AngkaStars:
+      type: object
+      description: First-try correct answers needed for 3 and 2 stars.
+      properties:
+        three: { type: integer }
+        two: { type: integer }
+    AngkaLevelContent:
+      type: object
+      properties:
+        name: { type: string }
+        age: { type: integer, minimum: 3, maximum: 6, description: "Recommended age group (6: 6 and up). v1.1 content's stage 1–4 reads as 3–6" }
+        range: { $ref: "#/components/schemas/AngkaRange" }
+        question_count: { type: integer, minimum: 5, maximum: 20 }
+        answer_mode: { type: string, enum: [pick3, pad], description: "Pilih dari 3 angka or the number pad; v1 content without it is pad" }
+        object_ids: { type: array, items: { type: string, format: uuid } }
+        layout:
+          type: string
+          enum: [row, dice, two_rows, scatter, circle, ten_frame, mixed]
+          description: "v1's rows reads as row"
+        distractors:
+          type: object
+          description: Uncounted objects mixed into questions; mixed layout only.
+          properties:
+            enabled: { type: boolean }
+            min: { type: integer, minimum: 1, maximum: 5 }
+            max: { type: integer, minimum: 1, maximum: 5 }
+            object_ids: { type: array, items: { type: string, format: uuid } }
+        review:
+          type: object
+          description: Questions below the level's range; min and max are filled by the server (1 … range.min − 1).
+          properties:
+            count: { type: integer, minimum: 0, maximum: 5 }
+            min: { type: integer }
+            max: { type: integer }
+        easy_first: { type: boolean, description: The three smallest counts lead }
+        weak_weighting: { type: boolean, description: The child's weak counts come up more often }
+        max_wrong_tries: { type: integer, minimum: 1, maximum: 5, description: "Wrong tries before the answer is shown; 0 in v1 content means never" }
+        stars: { $ref: "#/components/schemas/AngkaStars" }
+        feedback:
+          type: object
+          properties:
+            success: { type: string }
+            retry: { type: string }
+            hint: { type: string, description: "{benda} is replaced by the question's object name" }
+    AngkaObjectContent:
+      type: object
+      description: Each media slot holds an uploaded asset id or an external https URL; the asset id wins.
+      properties:
+        name: { type: string }
+        question_text: { type: string }
+        image_asset_id: { type: string, format: uuid, nullable: true }
+        image_url: { type: string }
+        question_audio_id: { type: string, format: uuid, nullable: true }
+        question_audio_url: { type: string }
+    AngkaNumberContent:
+      type: object
+      properties:
+        name: { type: string }
+        audio_asset_id: { type: string, format: uuid, nullable: true }
+        audio_url: { type: string }
+        object_id: { type: string, format: uuid, nullable: true, description: Not needed for 0 }
+        tebalkan: { $ref: "#/components/schemas/AngkaTebalkan" }
+    AngkaStroke:
+      type: object
+      properties:
+        order: { type: integer }
+        label: { type: string }
+        path: { type: string, description: "One open subpath of absolute M, L, Q and C on the 300 × 300 grid" }
+    AngkaTebalkan:
+      type: object
+      description: A digit's tracing guide (0–9). Never scored.
+      properties:
+        enabled: { type: boolean }
+        strokes: { type: array, items: { $ref: "#/components/schemas/AngkaStroke" } }
+        tolerance: { type: string, enum: [loose, medium, strict] }
+        mirror_ok: { type: boolean }
+        enforce_direction: { type: boolean }
+        min_age: { type: integer, minimum: 2, maximum: 7 }
+        feedback:
+          type: object
+          properties:
+            title: { type: string }
+            wrong_direction: { type: string }
+            body: { type: string, description: "{n} and {next} become the digit and the next one" }
+    AngkaObject:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        question_text: { type: string }
+        image_url: { type: string }
+        question_audio_url: { type: string }
+        hidden: { type: boolean }
+    AngkaCountAudio:
+      type: object
+      description: Published audio URL of each number, keyed "1".."n", for counting aloud.
+      additionalProperties: { type: string }
+    AngkaManifest:
+      type: object
+      properties:
+        premium: { type: boolean }
+        start_age: { type: integer, minimum: 3, maximum: 6, description: "The effective starting age group: the child's age (3 without a child or birth date), else the nearest group with levels" }
+        start_level_id: { type: string, format: uuid, nullable: true, description: The first level of the starting age group }
+        age_groups:
+          type: array
+          description: Age groups that have visible levels, youngest first
+          items:
+            type: object
+            properties:
+              age: { type: integer }
+              level_count: { type: integer }
+              range_max: { type: integer, description: The highest count its levels ask }
+        numbers:
+          type: array
+          items:
+            type: object
+            properties:
+              value: { type: integer }
+              name: { type: string }
+              is_free: { type: boolean }
+              locked: { type: boolean }
+              tracing:
+                type: object
+                nullable: true
+                description: Set when the number can be traced (10 as 1 then 0)
+                properties:
+                  min_age: { type: integer }
+        child_age: { type: integer, nullable: true }
+        tracing_done: { type: array, items: { type: integer }, description: Digits the child has traced }
+        levels:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string, format: uuid }
+              number: { type: integer, description: 1-based place in the ladder }
+              name: { type: string }
+              age: { type: integer }
+              range: { $ref: "#/components/schemas/AngkaRange" }
+              question_count: { type: integer }
+              answer_mode: { type: string, enum: [pick3, pad] }
+              layout: { type: string }
+              distractors: { type: boolean, description: Other objects are mixed in }
+              changes: { type: array, items: { $ref: "#/components/schemas/AngkaLevelChange" }, description: What differs from the previous level }
+              prerequisite_id: { type: string, format: uuid, nullable: true, description: "The level that must be completed first (the previous level the caller can play); null when the level is open by its age" }
+              is_free: { type: boolean, description: Set per level in the backoffice }
+              locked: { type: boolean }
+              version: { type: integer }
+    AngkaLevelChange:
+      type: object
+      properties:
+        field: { type: string, enum: [range, layout, answer_mode, distractors] }
+        from: { description: "An AngkaRange, a string, or a boolean (distractors), by field" }
+        to: { description: "An AngkaRange, a string, or a boolean (distractors), by field" }
+    AngkaNumber:
+      type: object
+      properties:
+        value: { type: integer }
+        name: { type: string }
+        audio_url: { type: string }
+        object: { allOf: [{ $ref: "#/components/schemas/AngkaObject" }], nullable: true }
+        count_audio: { $ref: "#/components/schemas/AngkaCountAudio" }
+        tebalkan:
+          type: object
+          nullable: true
+          properties:
+            strokes: { type: array, items: { $ref: "#/components/schemas/AngkaStroke" } }
+            parts:
+              type: array
+              description: "10 only: trace 1, then 0"
+              items:
+                type: object
+                properties:
+                  digit: { type: integer }
+                  strokes: { type: array, items: { $ref: "#/components/schemas/AngkaStroke" } }
+            tolerance: { type: string, enum: [loose, medium, strict] }
+            mirror_ok: { type: boolean }
+            enforce_direction: { type: boolean }
+            min_age: { type: integer }
+            feedback: { type: object, properties: { title: { type: string }, wrong_direction: { type: string }, body: { type: string } } }
+    AngkaLevel:
+      allOf:
+        - { $ref: "#/components/schemas/AngkaLevelContent" }
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            version: { type: integer }
+            objects: { type: array, items: { $ref: "#/components/schemas/AngkaObject" } }
+            count_audio: { $ref: "#/components/schemas/AngkaCountAudio" }
+    AngkaAnswer:
+      type: object
+      properties:
+        q: { type: integer, description: 1-based question number }
+        tries: { type: array, items: { type: integer } }
+    AngkaSession:
+      type: object
+      description: A session pinned to the level version, seed and objects it started with; the app regenerates its questions from these.
+      properties:
+        session_id: { type: string, format: uuid }
+        level_id: { type: string, format: uuid }
+        level_version: { type: integer }
+        seed: { type: integer, format: int64, minimum: 0, maximum: 4294967295 }
+        status: { type: string, enum: [in_progress, completed, abandoned] }
+        object_ids: { type: array, items: { type: string, format: uuid } }
+        distractor_ids: { type: array, items: { type: string, format: uuid } }
+        weak_counts: { type: array, items: { type: integer }, description: The child's weak counts when the session started }
+        answers: { type: array, items: { $ref: "#/components/schemas/AngkaAnswer" } }
+        content: { $ref: "#/components/schemas/AngkaLevelContent" }
+        objects: { type: array, items: { $ref: "#/components/schemas/AngkaObject" } }
+        count_audio: { $ref: "#/components/schemas/AngkaCountAudio" }
+    AngkaProgress:
+      type: object
+      properties:
+        level_id: { type: string, format: uuid }
+        best_stars: { type: integer, minimum: 0, maximum: 3 }
+        completed: { type: boolean }
+        current_session:
+          type: object
+          nullable: true
+          properties:
+            id: { type: string, format: uuid }
+            level_version: { type: integer }
+            seed: { type: integer, format: int64 }
+            object_ids: { type: array, items: { type: string, format: uuid } }
+            answers: { type: array, items: { $ref: "#/components/schemas/AngkaAnswer" } }
+            question_count: { type: integer }
+            answered: { type: integer, description: Questions answered correctly or out of tries }
+            updated_at: { type: string, format: date-time }
+    AngkaAdminStatus:
+      type: object
+      properties:
+        status: { type: string, enum: [draft, published, hidden] }
+        has_unpublished_changes: { type: boolean }
+        updated_by: { type: string }
+        updated_at: { type: string, format: date-time }
+    AngkaAdminObject:
+      allOf:
+        - { $ref: "#/components/schemas/AngkaAdminStatus" }
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+            question_text: { type: string }
+            image_url: { type: string }
+            question_audio_url: { type: string }
+            used_in: { type: integer, description: Levels whose draft or any version use the object }
+    AngkaAdminNumber:
+      allOf:
+        - { $ref: "#/components/schemas/AngkaAdminStatus" }
+        - type: object
+          properties:
+            value: { type: integer }
+            name: { type: string }
+            audio_url: { type: string }
+            object_id: { type: string, format: uuid, nullable: true }
+            object_name: { type: string }
+            object_image_url: { type: string }
+            is_free: { type: boolean }
+            tracing_enabled: { type: boolean }
+            stroke_count: { type: integer }
+            draft: { $ref: "#/components/schemas/AngkaNumberContent" }
+            draft_rev: { type: integer }
+            assets: { type: object, additionalProperties: { $ref: "#/components/schemas/Asset" } }
+    AngkaAdminLevel:
+      allOf:
+        - { $ref: "#/components/schemas/AngkaAdminStatus" }
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            number: { type: integer, description: 1-based place in the draft ladder }
+            name: { type: string }
+            age: { type: integer }
+            is_free: { type: boolean }
+            sort_order: { type: integer }
+            version: { type: integer, nullable: true }
+            range: { $ref: "#/components/schemas/AngkaRange" }
+            question_count: { type: integer }
+            answer_mode: { type: string, enum: [pick3, pad] }
+            layout: { type: string }
+            distractors:
+              type: object
+              properties:
+                enabled: { type: boolean }
+                min: { type: integer }
+                max: { type: integer }
+                object_ids: { type: array, items: { type: string, format: uuid } }
+            review_count: { type: integer }
+            object_names: { type: array, items: { type: string } }
+            stars: { $ref: "#/components/schemas/AngkaStars" }
+            changes: { type: array, items: { $ref: "#/components/schemas/AngkaLevelChange" }, description: What differs from the previous row }
+            after_number: { type: integer, nullable: true }
+            after_name: { type: string }
+            accuracy: { type: integer, nullable: true, description: "First-try % over 14 days; null below 20 answers" }
+            answers: { type: integer, description: Answers in the last 14 days }
+    AngkaReport:
+      type: object
+      properties:
+        age: { type: integer, description: The current age group }
+        level: { type: integer, description: The current level's number }
+        range: { $ref: "#/components/schemas/AngkaRange" }
+        levels_done: { type: integer }
+        levels_total: { type: integer }
+        stars: { type: integer }
+        stars_max: { type: integer }
+        days_played_week: { type: integer }
+        per_count:
+          type: array
+          items:
+            type: object
+            properties:
+              count: { type: integer }
+              attempts: { type: integer }
+              first_correct_pct: { type: integer, nullable: true }
+        per_mode:
+          type: array
+          items:
+            type: object
+            properties:
+              mode: { type: string, enum: [pick3, pad] }
+              attempts: { type: integer }
+              pct: { type: integer, nullable: true }
+              levels: { type: array, items: { type: integer } }
+        tracing_done: { type: array, items: { type: integer } }
     Error:
       type: object
       properties:
@@ -126,6 +875,113 @@ components:
           format: int64
           description: Gross value of the group in whole rupiah.
 paths:
+  /cart:
+    get:
+      tags: [cart]
+      summary: Get the cart at current prices
+      description: >-
+        Items with current price, strike price, price_changed_from and unavailable;
+        totals; notices for items removed because they became owned, free or
+        covered by Akses Premium.
+      operationId: getcart
+      security: [{ bearerAuth: [] }]
+      responses:
+        "2XX":
+          description: Success
+          content:
+            application/json:
+              schema: { type: object }
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    delete:
+      tags: [cart]
+      summary: Empty the cart (Hapus semua)
+      operationId: deletecart
+      security: [{ bearerAuth: [] }]
+      responses:
+        "2XX":
+          description: Success
+          content:
+            application/json:
+              schema: { type: object }
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /cart/items:
+    post:
+      tags: [cart]
+      summary: Add an item to the cart
+      description: >-
+        Idempotent. 409 ALREADY_OWNED, NOT_FOR_SALE, FREE_ITEM, SUBSCRIPTION_ACTIVE,
+        CART_FULL (20 items) or CART_TOTAL_LIMIT (Rp 500.000). 403 CART_DISABLED
+        while the cart feature flag is off.
+      operationId: postcart_items
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                product_id: { type: string, format: uuid }
+      responses:
+        "2XX":
+          description: Success
+          content:
+            application/json:
+              schema: { type: object }
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /cart/items/{product_id}:
+    parameters:
+      - name: product_id
+        in: path
+        required: true
+        schema: { type: string }
+    delete:
+      tags: [cart]
+      summary: Remove an item from the cart
+      operationId: deletecart_items_product_id
+      security: [{ bearerAuth: [] }]
+      responses:
+        "2XX":
+          description: Success
+          content:
+            application/json:
+              schema: { type: object }
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /entitlements:
+    get:
+      tags: [cart]
+      summary: List owned single items
+      description: >-
+        Active product ids owned by the account; backs Pulihkan pembelian.
+      operationId: getentitlements
+      security: [{ bearerAuth: [] }]
+      responses:
+        "2XX":
+          description: Success
+          content:
+            application/json:
+              schema: { type: object }
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /admin/analytics/dau:
     get:
       tags: [admin]
@@ -211,6 +1067,28 @@ paths:
           content:
             application/json:
               schema: { type: object }
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /admin/analytics/growth:
+    get:
+      tags: [admin]
+      summary: Tumbuh Kembang aggregate metrics (no per-child data)
+      operationId: getadmin_analytics_growth
+      security: [{ adminAuth: [] }]
+      parameters:
+        - { name: days, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 365, default: 30 } }
+      responses:
+        "200":
+          description: Metrics over the last N days
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/GrowthMetrics" }
         "4XX":
           description: Client error
           content:
@@ -1651,6 +2529,47 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /admin/orders/{id}/regrant:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      tags: [admin]
+      summary: Retry the grant of a paid order (Berikan ulang)
+      description: >-
+        Uses the purchase token on file; written to the admin audit log.
+      operationId: postadmin_orders_id_regrant
+      security: [{ adminAuth: [] }]
+      responses:
+        "2XX":
+          description: Success
+          content:
+            application/json:
+              schema: { type: object }
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /admin/store-products:
+    get:
+      tags: [admin]
+      summary: List cart store products and missing totals
+      operationId: getadmin_store_products
+      security: [{ adminAuth: [] }]
+      responses:
+        "2XX":
+          description: Success
+          content:
+            application/json:
+              schema: { type: object }
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /admin/orders/{id}/recover-play:
     parameters:
       - name: id
@@ -1988,6 +2907,73 @@ paths:
         unchanged, null or blank clears it. 400 when the SKU is already used
         by another product or a package.
       operationId: putadmin_products_id
+      security: [{ adminAuth: [] }]
+      responses:
+        "2XX":
+          description: Success
+          content:
+            application/json:
+              schema: { type: object }
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /admin/products/{id}/play-sync:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      tags: [admin]
+      summary: Retry product price sync
+      description: >-
+        Pushes the product's current price (PPN included) to Google Play now and returns its sync state; a Google error is reported as play_sync_status FAILED. 400 when unmapped or a subscription, 409 while the play_price_sync flag is off.
+      operationId: postadmin_products_id_play_sync
+      security: [{ adminAuth: [] }]
+      responses:
+        "2XX":
+          description: Success
+          content:
+            application/json:
+              schema: { type: object }
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /admin/packages/{id}/play-sync:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      tags: [admin]
+      summary: Retry package price sync
+      description: >-
+        Pushes the package's current price (PPN included) to Google Play now and returns its sync state; a Google error is reported as play_sync_status FAILED. 400 when unmapped or a subscription, 409 while the play_price_sync flag is off.
+      operationId: postadmin_packages_id_play_sync
+      security: [{ adminAuth: [] }]
+      responses:
+        "2XX":
+          description: Success
+          content:
+            application/json:
+              schema: { type: object }
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /admin/play-sync/check:
+    get:
+      tags: [admin]
+      summary: Check Google Play price drift
+      description: >-
+        Reads the current pre-tax Indonesian price of every mapped SKU from Google Play, works out the total with PLAY_ID_PPN_PERCENT, records SYNCED (total equals price_idr or is Rp 1 below) or MISMATCH, and returns each item. Never writes to Google Play. Also runs daily.
+      operationId: getadmin_play_sync_check
       security: [{ adminAuth: [] }]
       responses:
         "2XX":
@@ -2524,61 +3510,1146 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
-  /growth:
-    get:
-      tags: [misc]
-      summary: Get growth
-      operationId: getgrowth
-      security: [{ bearerAuth: [] }]
-      responses:
-        "2XX":
-          description: Success
-          content:
-            application/json:
-              schema: { type: object }
-        "4XX":
-          description: Client error
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-    post:
-      tags: [misc]
-      summary: Create growth
-      operationId: postgrowth
-      security: [{ bearerAuth: [] }]
-      responses:
-        "2XX":
-          description: Success
-          content:
-            application/json:
-              schema: { type: object }
-        "4XX":
-          description: Client error
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-  /growth/{id}:
+  /children/{childId}/growth:
     parameters:
-      - name: id
-        in: path
-        required: true
-        schema: { type: string }
-    put:
-      tags: [misc]
-      summary: Update growth
-      operationId: putgrowth_id
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [growth]
+      summary: Growth summary and all measurements of one of the caller's children
+      operationId: getchildren_childid_growth
       security: [{ bearerAuth: [] }]
       responses:
-        "2XX":
-          description: Success
+        "200":
+          description: Summary, newest measurement first
           content:
             application/json:
-              schema: { type: object }
-        "4XX":
-          description: Client error
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/GrowthSummary" }
+        "404": { $ref: "#/components/responses/GrowthNotFound" }
+  /children/{childId}/growth/measurements:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [growth]
+      summary: Add a measurement; the server computes age, z-scores and categories
+      operationId: postchildren_childid_growth_measurements
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GrowthMeasurementCreate" }
+      responses:
+        "201": { $ref: "#/components/responses/GrowthMeasurement" }
+        "200":
+          description: A measurement with this client_id already exists; it is returned unchanged
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Error" }
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/GrowthMeasurement" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/GrowthNotFound" }
+        "409":
+          description: client_id already used for another child
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GrowthError" }
+        "422": { $ref: "#/components/responses/GrowthInvalid" }
+  /children/{childId}/growth/measurements/{id}:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [growth]
+      summary: Edit a measurement; omitted fields are kept, null clears a value
+      operationId: patchchildren_childid_growth_measurements_id
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GrowthMeasurementUpdate" }
+      responses:
+        "200": { $ref: "#/components/responses/GrowthMeasurement" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/GrowthNotFound" }
+        "422": { $ref: "#/components/responses/GrowthInvalid" }
+    delete:
+      tags: [growth]
+      summary: Soft-delete a measurement (restorable for 30 days)
+      operationId: deletechildren_childid_growth_measurements_id
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/GrowthNotFound" }
+  /children/{childId}/growth/measurements/{id}/restore:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [growth]
+      summary: Undo a delete ("Urungkan")
+      operationId: postchildren_childid_growth_measurements_id_restore
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/GrowthMeasurement" }
+        "404": { $ref: "#/components/responses/GrowthNotFound" }
+  /learn/huruf/manifest:
+    get:
+      tags: [huruf]
+      summary: Published Belajar Huruf letters for the caller, with lock state and tracing thresholds
+      description: >-
+        Carries an ETag over the whole body (it changes on any publish, reorder,
+        hide, free-letter change, threshold change or the caller's premium
+        status). Send it back in If-None-Match for a 304.
+      operationId: getlearn_huruf_manifest
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: If-None-Match, in: header, required: false, schema: { type: string } }
+        - { name: child_id, in: query, required: false, description: "One of the caller's children; their age decides the starting level and unlocks", schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: The manifest
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/HurufManifest" }
+        "304": { description: Unchanged since the given ETag }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /learn/huruf/letters/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [huruf]
+      summary: Published content of one letter, with asset URLs
+      operationId: getlearn_huruf_letters_id
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: The letter
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/HurufLetter" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "402": { $ref: "#/components/responses/PremiumRequired" }
+        "404": { $ref: "#/components/responses/HurufNotFound" }
+  /children/{childId}/huruf/progress:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [huruf]
+      summary: All letter progress of one of the caller's children
+      operationId: getchildren_childid_huruf_progress
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Progress rows, most recently updated first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/HurufProgress" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/HurufNotFound" }
+  /children/{childId}/huruf/progress/{letterId}:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: letterId, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [huruf]
+      summary: Merge progress on a letter (flags are OR-merged, best score kept)
+      operationId: putchildren_childid_huruf_progress_letterid
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/HurufProgressUpdate" }
+      responses:
+        "200":
+          description: The merged row
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/HurufProgress" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "402": { $ref: "#/components/responses/PremiumRequired" }
+        "404": { $ref: "#/components/responses/HurufNotFound" }
+        "422": { $ref: "#/components/responses/HurufInvalid" }
+  /learn/angka/manifest:
+    get:
+      tags: [angka]
+      summary: Published Belajar Angka numbers and levels for the caller, with lock state
+      description: >-
+        Carries an ETag over the whole body (it changes on any publish, reorder,
+        hide, free change or the caller's premium status). Send it back in
+        If-None-Match for a 304.
+      operationId: getlearn_angka_manifest
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: If-None-Match, in: header, required: false, schema: { type: string } }
+      responses:
+        "200":
+          description: The manifest
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/AngkaManifest" }
+        "304": { description: Unchanged since the given ETag }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /learn/angka/numbers/{value}:
+    parameters:
+      - { name: value, in: path, required: true, schema: { type: integer, minimum: 1, maximum: 20 } }
+    get:
+      tags: [angka]
+      summary: A Kenal Angka card, with the audio to count from 1 to the number
+      operationId: getlearn_angka_numbers_value
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: The number
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/AngkaNumber" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "402": { $ref: "#/components/responses/PremiumRequired" }
+        "404": { $ref: "#/components/responses/AngkaNotFound" }
+  /learn/angka/levels/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [angka]
+      summary: A level's published content, objects (hidden ones included) and count audio
+      operationId: getlearn_angka_levels_id
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: The level
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/AngkaLevel" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "402": { $ref: "#/components/responses/PremiumRequired" }
+        "404": { $ref: "#/components/responses/AngkaNotFound" }
+  /children/{childId}/angka/tracing/{digit}/complete:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: digit, in: path, required: true, schema: { type: integer, minimum: 0, maximum: 9 } }
+    post:
+      tags: [angka]
+      summary: Record that the child traced a digit (idempotent); needs the digit's number to be accessible
+      operationId: postchildren_childid_angka_tracing_digit_complete
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: The digits traced so far
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      tracing_done: { type: array, items: { type: integer } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "402": { description: PREMIUM_REQUIRED, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { $ref: "#/components/responses/AngkaNotFound" }
+  /children/{childId}/angka/report:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [angka]
+      summary: Laporan Angka — age group, stars, accuracy per count and per answer method
+      operationId: getchildren_childid_angka_report
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: The report
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/AngkaReport" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/AngkaNotFound" }
+  /children/{childId}/angka/progress:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [angka]
+      summary: Stars, completion and the in-progress session per level for one of the caller's children
+      operationId: getchildren_childid_angka_progress
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Progress rows, most recently updated first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/AngkaProgress" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/AngkaNotFound" }
+  /children/{childId}/angka/sessions:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [angka]
+      summary: Start a level, or resume the child's in-progress session on it (unless restart)
+      description: Checks the child (404), the level (404), access (402), then the prerequisite (409), in that order.
+      operationId: postchildren_childid_angka_sessions
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [level_id]
+              properties:
+                level_id: { type: string, format: uuid }
+                restart: { type: boolean, description: Abandon the in-progress session and start a new one }
+      responses:
+        "200":
+          description: The session
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/AngkaSession" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "402": { $ref: "#/components/responses/PremiumRequired" }
+        "404": { $ref: "#/components/responses/AngkaNotFound" }
+        "409": { $ref: "#/components/responses/AngkaLevelLocked" }
+  /children/{childId}/angka/sessions/{id}:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [angka]
+      summary: Record one try; repeating a recorded try with the same answer is a no-op
+      description: Only ownership is checked, not access, so a level started before a subscription ended can be finished.
+      operationId: patchchildren_childid_angka_sessions_id
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [q, try, answer]
+              properties:
+                q: { type: integer, minimum: 1 }
+                try: { type: integer, minimum: 1 }
+                answer: { type: integer, minimum: 0, maximum: 99 }
+      responses:
+        "200":
+          description: The recorded try and the server's verdict
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      q: { type: integer }
+                      try: { type: integer }
+                      correct: { type: boolean }
+                      finished: { type: boolean, description: "Correct, or no tries left" }
+                      revealed: { type: boolean, description: Out of tries; the answer is shown }
+                      answers: { type: array, items: { $ref: "#/components/schemas/AngkaAnswer" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/AngkaNotFound" }
+        "422": { $ref: "#/components/responses/AngkaInvalid" }
+  /children/{childId}/angka/sessions/{id}/complete:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [angka]
+      summary: Score a finished session from its recorded tries and update progress (idempotent)
+      operationId: postchildren_childid_angka_sessions_id_complete
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: The server's result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      stars: { type: integer, minimum: 1, maximum: 3 }
+                      first_correct: { type: integer }
+                      best_stars: { type: integer }
+                      unlocked_level_ids: { type: array, items: { type: string, format: uuid } }
+                      age_group_completed: { type: integer, nullable: true, description: Set the first time finishing this level opens the next age group }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/AngkaNotFound" }
+        "422": { $ref: "#/components/responses/AngkaInvalid" }
+  /media/huruf/{file}:
+    parameters:
+      - { name: file, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [huruf]
+      summary: Uploaded media file (local storage driver only; production serves media from the R2 custom domain)
+      operationId: getmedia_huruf_file
+      security: []
+      responses:
+        "200":
+          description: The file
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "404": { description: No such file }
+  /admin/huruf/letters:
+    get:
+      tags: [admin]
+      summary: Every Belajar Huruf letter with status, version and draft summary
+      operationId: getadmin_huruf_letters
+      security: [{ adminAuth: [] }]
+      responses:
+        "200":
+          description: Letters in display order
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/HurufAdminLetter" } }
+        "4XX": { $ref: "#/components/responses/HurufAdminError" }
+  /admin/huruf/letters/{id}/draft:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [admin]
+      summary: A letter's editable draft and the assets it references
+      operationId: getadmin_huruf_letters_id_draft
+      security: [{ adminAuth: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/HurufDraft" }
+        "4XX": { $ref: "#/components/responses/HurufAdminError" }
+    put:
+      tags: [admin]
+      summary: Save the draft (optimistic concurrency on draft_rev; 409 DRAFT_CONFLICT when stale)
+      operationId: putadmin_huruf_letters_id_draft
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [draft, draft_rev]
+              properties:
+                draft: { $ref: "#/components/schemas/HurufContent" }
+                draft_rev: { type: integer }
+      responses:
+        "200": { $ref: "#/components/responses/HurufDraft" }
+        "4XX": { $ref: "#/components/responses/HurufAdminError" }
+  /admin/huruf/letters/{id}/preview:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [admin]
+      summary: Resolve an unsaved draft the way the app renders it; saves nothing
+      operationId: postadmin_huruf_letters_id_preview
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/HurufContent" }
+      responses:
+        "200":
+          description: The rendered letter
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/HurufLetter" }
+        "4XX": { $ref: "#/components/responses/HurufAdminError" }
+  /admin/huruf/letters/{id}/versions:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [admin]
+      summary: Published versions, newest first
+      operationId: getadmin_huruf_letters_id_versions
+      security: [{ adminAuth: [] }]
+      responses:
+        "200":
+          description: Versions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        version: { type: integer }
+                        published_by: { type: string }
+                        published_at: { type: string, format: date-time }
+                        is_current: { type: boolean }
+        "4XX": { $ref: "#/components/responses/HurufAdminError" }
+  /admin/huruf/letters/{id}/publish:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [admin]
+      summary: Validate and publish the draft as the next version (publisher role)
+      operationId: postadmin_huruf_letters_id_publish
+      security: [{ adminAuth: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/HurufPublished" }
+        "4XX": { $ref: "#/components/responses/HurufAdminError" }
+  /admin/huruf/letters/{id}/rollback/{version}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: version, in: path, required: true, schema: { type: integer } }
+    post:
+      tags: [admin]
+      summary: Republish an old version's content as a new version, and reset the draft to it (publisher role)
+      operationId: postadmin_huruf_letters_id_rollback_version
+      security: [{ adminAuth: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/HurufPublished" }
+        "4XX": { $ref: "#/components/responses/HurufAdminError" }
+  /admin/huruf/letters/{id}/hide:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [admin]
+      summary: Hide a letter from the app; progress is kept (publisher role)
+      operationId: postadmin_huruf_letters_id_hide
+      security: [{ adminAuth: [] }]
+      responses:
+        "204": { description: Hidden }
+        "4XX": { $ref: "#/components/responses/HurufAdminError" }
+  /admin/huruf/letters/{id}/unhide:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [admin]
+      summary: Show a hidden letter again (publisher role)
+      operationId: postadmin_huruf_letters_id_unhide
+      security: [{ adminAuth: [] }]
+      responses:
+        "204": { description: Shown }
+        "4XX": { $ref: "#/components/responses/HurufAdminError" }
+  /admin/huruf/letters/{id}/set-free:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [admin]
+      summary: Make this the only free sample letter (publisher role)
+      operationId: postadmin_huruf_letters_id_set-free
+      security: [{ adminAuth: [] }]
+      responses:
+        "204": { description: Set }
+        "4XX": { $ref: "#/components/responses/HurufAdminError" }
+  /admin/huruf/letters/{id}/unset-free:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [admin]
+      summary: Make this letter premium again; no letter is free afterwards if it was the free one (publisher role)
+      operationId: postadmin_huruf_letters_id_unset-free
+      security: [{ adminAuth: [] }]
+      responses:
+        "204": { description: Unset }
+        "4XX": { $ref: "#/components/responses/HurufAdminError" }
+  /admin/huruf/order:
+    put:
+      tags: [admin]
+      summary: Set the display order; must list every letter exactly once (publisher role)
+      operationId: putadmin_huruf_order
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids: { type: array, items: { type: string, format: uuid } }
+      responses:
+        "204": { description: Reordered }
+        "4XX": { $ref: "#/components/responses/HurufAdminError" }
+  /admin/angka/objects:
+    get:
+      tags: [admin]
+      summary: The Belajar Angka object library (from drafts), with status and use count
+      operationId: getadmin_angka_objects
+      security: [{ adminAuth: [] }]
+      responses:
+        "200":
+          description: Objects, oldest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/AngkaAdminObject" } }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+    post:
+      tags: [admin]
+      summary: Add a draft object
+      operationId: postadmin_angka_objects
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+      responses:
+        "201": { $ref: "#/components/responses/AngkaObjectDraft" }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+  /admin/angka/objects/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      tags: [admin]
+      summary: Delete an object no level references (publisher role; 409 OBJECT_IN_USE otherwise)
+      operationId: deleteadmin_angka_objects_id
+      security: [{ adminAuth: [] }]
+      responses:
+        "204": { description: Deleted }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+  /admin/angka/objects/{id}/draft:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [admin]
+      summary: An object's editable draft and the assets it references
+      operationId: getadmin_angka_objects_id_draft
+      security: [{ adminAuth: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/AngkaObjectDraft" }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+    put:
+      tags: [admin]
+      summary: Save the object draft (409 DRAFT_CONFLICT when draft_rev is stale)
+      operationId: putadmin_angka_objects_id_draft
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [draft, draft_rev]
+              properties:
+                draft: { $ref: "#/components/schemas/AngkaObjectContent" }
+                draft_rev: { type: integer }
+      responses:
+        "200": { $ref: "#/components/responses/AngkaObjectDraft" }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+  /admin/angka/objects/{id}/publish:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [admin]
+      summary: Validate and publish the object draft (publisher role)
+      operationId: postadmin_angka_objects_id_publish
+      security: [{ adminAuth: [] }]
+      responses:
+        "204": { description: Published }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+  /admin/angka/objects/{id}/hide:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [admin]
+      summary: Stop using the object in new questions (publisher role; 409 OBJECT_LAST_IN_LEVEL when a published level would have none left)
+      operationId: postadmin_angka_objects_id_hide
+      security: [{ adminAuth: [] }]
+      responses:
+        "204": { description: Hidden }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+  /admin/angka/objects/{id}/unhide:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [admin]
+      summary: Use a hidden object again (publisher role)
+      operationId: postadmin_angka_objects_id_unhide
+      security: [{ adminAuth: [] }]
+      responses:
+        "204": { description: Shown }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+  /admin/angka/numbers:
+    get:
+      tags: [admin]
+      summary: Numbers 1–20 with their drafts
+      operationId: getadmin_angka_numbers
+      security: [{ adminAuth: [] }]
+      responses:
+        "200":
+          description: Numbers in order
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/AngkaAdminNumber" } }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+  /admin/angka/numbers/{value}/draft:
+    parameters:
+      - { name: value, in: path, required: true, schema: { type: integer, minimum: 1, maximum: 20 } }
+    put:
+      tags: [admin]
+      summary: Save a number's draft (409 DRAFT_CONFLICT when draft_rev is stale)
+      operationId: putadmin_angka_numbers_value_draft
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [draft, draft_rev]
+              properties:
+                draft: { $ref: "#/components/schemas/AngkaNumberContent" }
+                draft_rev: { type: integer }
+      responses:
+        "200": { $ref: "#/components/responses/AngkaNumberDraft" }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+  /admin/angka/numbers/{value}/publish:
+    parameters:
+      - { name: value, in: path, required: true, schema: { type: integer, minimum: 1, maximum: 20 } }
+    post:
+      tags: [admin]
+      summary: Validate and publish the number draft (publisher role)
+      operationId: postadmin_angka_numbers_value_publish
+      security: [{ adminAuth: [] }]
+      responses:
+        "204": { description: Published }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+  /admin/angka/numbers/{value}/hide:
+    parameters:
+      - { name: value, in: path, required: true, schema: { type: integer, minimum: 1, maximum: 20 } }
+    post:
+      tags: [admin]
+      summary: Hide a number from the Kenal Angka grid; its audio still counts aloud in levels (publisher role)
+      operationId: postadmin_angka_numbers_value_hide
+      security: [{ adminAuth: [] }]
+      responses:
+        "204": { description: Hidden }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+  /admin/angka/numbers/{value}/unhide:
+    parameters:
+      - { name: value, in: path, required: true, schema: { type: integer, minimum: 1, maximum: 20 } }
+    post:
+      tags: [admin]
+      summary: Show a hidden number again (publisher role)
+      operationId: postadmin_angka_numbers_value_unhide
+      security: [{ adminAuth: [] }]
+      responses:
+        "204": { description: Shown }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+  /admin/angka/numbers/{value}/set-free:
+    parameters:
+      - { name: value, in: path, required: true, schema: { type: integer, minimum: 1, maximum: 20 } }
+    post:
+      tags: [admin]
+      summary: Open the number without Akses Premium (publisher role)
+      operationId: postadmin_angka_numbers_value_set-free
+      security: [{ adminAuth: [] }]
+      responses:
+        "204": { description: Set }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+  /admin/angka/numbers/{value}/unset-free:
+    parameters:
+      - { name: value, in: path, required: true, schema: { type: integer, minimum: 1, maximum: 20 } }
+    post:
+      tags: [admin]
+      summary: Make the number premium (publisher role)
+      operationId: postadmin_angka_numbers_value_unset-free
+      security: [{ adminAuth: [] }]
+      responses:
+        "204": { description: Unset }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+  /admin/angka/levels:
+    get:
+      tags: [admin]
+      summary: Every Hitung Benda level with status, version and draft summary
+      operationId: getadmin_angka_levels
+      security: [{ adminAuth: [] }]
+      responses:
+        "200":
+          description: Levels in display order
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/AngkaAdminLevel" } }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+    post:
+      tags: [admin]
+      summary: Add a draft level at the end of an age group, with that age's defaults
+      operationId: postadmin_angka_levels
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                age: { type: integer, minimum: 0, maximum: 6, description: "3–6; 0 or absent: the oldest group with levels" }
+      responses:
+        "201": { $ref: "#/components/responses/AngkaLevelDraft" }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+  /admin/angka/levels/order:
+    put:
+      tags: [admin]
+      summary: Set the display order; must list every level exactly once (publisher role)
+      operationId: putadmin_angka_levels_order
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids: { type: array, items: { type: string, format: uuid } }
+      responses:
+        "204": { description: Reordered }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+  /admin/angka/levels/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      tags: [admin]
+      summary: Delete a never-published level that no level requires (publisher role; 409 LEVEL_IN_USE otherwise)
+      operationId: deleteadmin_angka_levels_id
+      security: [{ adminAuth: [] }]
+      responses:
+        "204": { description: Deleted }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+  /admin/angka/levels/{id}/draft:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [admin]
+      summary: A level's editable draft
+      operationId: getadmin_angka_levels_id_draft
+      security: [{ adminAuth: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/AngkaLevelDraft" }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+    put:
+      tags: [admin]
+      summary: Save the level draft (409 DRAFT_CONFLICT when draft_rev is stale)
+      operationId: putadmin_angka_levels_id_draft
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [draft, draft_rev]
+              properties:
+                draft: { $ref: "#/components/schemas/AngkaLevelContent" }
+                draft_rev: { type: integer }
+      responses:
+        "200": { $ref: "#/components/responses/AngkaLevelDraft" }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+  /admin/angka/levels/{id}/preview:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [admin]
+      summary: Generate sample questions for an unsaved draft and seed with the app's generator; saves nothing
+      operationId: postadmin_angka_levels_id_preview
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [draft]
+              properties:
+                draft: { $ref: "#/components/schemas/AngkaLevelContent" }
+                seed: { type: integer, format: int64, minimum: 0, maximum: 4294967295 }
+      responses:
+        "200":
+          description: The generated questions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      seed: { type: integer, format: int64 }
+                      area_width: { type: integer }
+                      area_height: { type: integer }
+                      count_audio: { $ref: "#/components/schemas/AngkaCountAudio" }
+                      questions:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            count: { type: integer }
+                            size: { type: integer, description: Picture side in the 320 × 240 area }
+                            layout: { type: string }
+                            points:
+                              type: array
+                              items:
+                                type: object
+                                properties:
+                                  x: { type: integer }
+                                  y: { type: integer }
+                            object: { allOf: [{ $ref: "#/components/schemas/AngkaObject" }], nullable: true }
+                            distractor: { allOf: [{ $ref: "#/components/schemas/AngkaObject" }], nullable: true }
+                            distractor_points: { type: array, items: { type: object, properties: { x: { type: integer }, y: { type: integer } } } }
+                            cells: { type: array, items: { type: object, properties: { x: { type: integer }, y: { type: integer } } } }
+                            review: { type: boolean }
+                            options: { type: array, nullable: true, items: { type: integer }, description: The three answers on pick3 levels }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+  /admin/angka/levels/{id}/versions:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [admin]
+      summary: Published versions, newest first
+      operationId: getadmin_angka_levels_id_versions
+      security: [{ adminAuth: [] }]
+      responses:
+        "200":
+          description: Versions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        version: { type: integer }
+                        published_by: { type: string }
+                        published_at: { type: string, format: date-time }
+                        is_current: { type: boolean }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+  /admin/angka/levels/{id}/publish:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [admin]
+      summary: Validate and publish the draft as the next version (publisher role)
+      operationId: postadmin_angka_levels_id_publish
+      security: [{ adminAuth: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/HurufPublished" }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+  /admin/angka/levels/{id}/rollback/{version}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: version, in: path, required: true, schema: { type: integer } }
+    post:
+      tags: [admin]
+      summary: Republish an old version's content as a new version, and reset the draft to it (publisher role)
+      operationId: postadmin_angka_levels_id_rollback_version
+      security: [{ adminAuth: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/HurufPublished" }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+  /admin/angka/levels/{id}/hide:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [admin]
+      summary: Hide a level from the app; progress is kept (publisher role)
+      operationId: postadmin_angka_levels_id_hide
+      security: [{ adminAuth: [] }]
+      responses:
+        "204": { description: Hidden }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+  /admin/angka/levels/{id}/unhide:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [admin]
+      summary: Show a hidden level again (publisher role)
+      operationId: postadmin_angka_levels_id_unhide
+      security: [{ adminAuth: [] }]
+      responses:
+        "204": { description: Shown }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+  /admin/angka/levels/{id}/set-free:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [admin]
+      summary: Open the level without Akses Premium; applies without republishing (publisher role)
+      operationId: postadmin_angka_levels_id_set-free
+      security: [{ adminAuth: [] }]
+      responses:
+        "204": { description: Set }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+  /admin/angka/levels/{id}/unset-free:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [admin]
+      summary: Make the level need Akses Premium (publisher role)
+      operationId: postadmin_angka_levels_id_unset-free
+      security: [{ adminAuth: [] }]
+      responses:
+        "204": { description: Set }
+        "4XX": { $ref: "#/components/responses/AngkaAdminError" }
+  /admin/assets:
+    post:
+      tags: [admin]
+      summary: Upload an image (PNG/WebP, square, ≤ 500 KB) or audio (MP3/AAC, ≤ 300 KB, ≤ 10 s)
+      description: The type is decided from the file's bytes. The same bytes uploaded again return the existing asset (200).
+      operationId: postadmin_assets
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, kind]
+              properties:
+                file: { type: string, format: binary }
+                kind: { type: string, enum: [image, audio] }
+      responses:
+        "201": { $ref: "#/components/responses/Asset" }
+        "200": { $ref: "#/components/responses/Asset" }
+        "422":
+          description: The file was refused
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { type: string }
+                  code: { type: string, enum: [INVALID_ASSET] }
+                  reason: { type: string, enum: [UNSUPPORTED_TYPE, TOO_LARGE, NOT_SQUARE, TOO_LONG, UNREADABLE] }
+        "4XX": { $ref: "#/components/responses/HurufAdminError" }
+  /admin/audit-log:
+    get:
+      tags: [admin]
+      summary: Backoffice audit entries, newest first
+      operationId: getadmin_audit-log
+      security: [{ adminAuth: [] }]
+      parameters:
+        - { name: entity_type, in: query, required: false, schema: { type: string } }
+        - { name: entity_id, in: query, required: false, schema: { type: string } }
+        - { name: page, in: query, required: false, schema: { type: integer, default: 1 } }
+        - { name: per_page, in: query, required: false, schema: { type: integer, default: 20 } }
+      responses:
+        "200":
+          description: Entries
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/AuditEntry" } }
+                  total: { type: integer }
+                  page: { type: integer }
+                  per_page: { type: integer }
+        "4XX": { $ref: "#/components/responses/HurufAdminError" }
+  /admin/admins:
+    get:
+      tags: [admin]
+      summary: Backoffice admins and their content roles (any admin; changing a role needs publisher)
+      operationId: getadmin_admins
+      security: [{ adminAuth: [] }]
+      responses:
+        "200":
+          description: Admins
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/AdminRole" } }
+        "4XX": { $ref: "#/components/responses/HurufAdminError" }
+  /admin/admins/{id}/role:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [admin]
+      summary: Change an admin's role; 409 LAST_PUBLISHER if none would remain (publisher role)
+      operationId: patchadmin_admins_id_role
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { type: string, enum: [editor, publisher] }
+      responses:
+        "200":
+          description: The admin
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/AdminRole" }
+        "4XX": { $ref: "#/components/responses/HurufAdminError" }
   /health:
     get:
       tags: [misc]
@@ -2653,11 +4724,76 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
   /orders:
+    post:
+      tags: [cart]
+      summary: Check out the cart (or the given items) into an order
+      description: >-
+        Body {store: google} freezes the cart; {store, items:[{product_id}]} is a
+        single Beli. Optional Idempotency-Key header. Returns order_id,
+        play_product_id, totals and price_locked_until (30 minutes). 409
+        CART_CHANGED with the new cart in data when the parent must look again;
+        409 AMOUNT_UNAVAILABLE, CART_FULL, CART_TOTAL_LIMIT, CART_EMPTY,
+        SUBSCRIPTION_ACTIVE. Rate limited to 10 per minute.
+      operationId: postorders
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                store: { type: string, enum: [google] }
+                items: { type: array, items: { type: object, properties: { product_id: { type: string } } } }
+      responses:
+        "2XX":
+          description: Success
+          content:
+            application/json:
+              schema: { type: object }
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
     get:
       tags: [payments]
       summary: Get orders
       operationId: getorders
       security: [{ bearerAuth: [] }]
+      responses:
+        "2XX":
+          description: Success
+          content:
+            application/json:
+              schema: { type: object }
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /orders/{id}/verify:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      tags: [cart]
+      summary: Verify the Google Play purchase of a cart order
+      description: >-
+        Settles the order and grants every item. data.phase is diberikan when
+        granted and diproses while Google is still taking the payment.
+      operationId: postorders_id_verify
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                purchase_token: { type: string }
       responses:
         "2XX":
           description: Success

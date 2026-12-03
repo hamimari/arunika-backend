@@ -43,10 +43,18 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	fakePlay = play
+	// Uploads go to a throwaway folder, never the developer's media folder.
+	mediaDir, err := os.MkdirTemp("", "arunika-media-test-")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "could not create media dir: %v\n", err)
+		os.Exit(1)
+	}
 	for k, v := range map[string]string{
 		"GOOGLE_PLAY_SERVICE_ACCOUNT_JSON": play.ServiceAccountJSON,
 		"ANDROID_PUBLISHER_BASE_URL":       play.Server.URL,
 		"ANDROID_PACKAGE_NAME":             "com.arunika",
+		"MEDIA_LOCAL_DIR":                  mediaDir,
+		"MEDIA_UPLOADS_ENABLED":            "true",
 	} {
 		if err := os.Setenv(k, v); err != nil {
 			fmt.Fprintf(os.Stderr, "could not set %s: %v\n", k, err)
@@ -68,6 +76,7 @@ func TestMain(m *testing.M) {
 	code := m.Run()
 	play.Close()
 	fixtures.Terminate(ctx)
+	_ = os.RemoveAll(mediaDir)
 	os.Exit(code)
 }
 
@@ -121,6 +130,11 @@ func (r *Response) Data() map[string]interface{} {
 
 func (e *Env) do(method, path, token string, body interface{}) *Response {
 	e.T.Helper()
+	return e.doWithHeaders(method, path, token, body, nil)
+}
+
+func (e *Env) doWithHeaders(method, path, token string, body interface{}, headers map[string]string) *Response {
+	e.T.Helper()
 
 	var reader *bytes.Reader
 	if body != nil {
@@ -135,6 +149,9 @@ func (e *Env) do(method, path, token string, body interface{}) *Response {
 	req.Header.Set("Content-Type", "application/json")
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
 	}
 
 	w := httptest.NewRecorder()

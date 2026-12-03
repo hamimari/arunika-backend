@@ -636,38 +636,6 @@ func TestAdminContentService_ListCategories_Success(t *testing.T) {
 	assert.Len(t, items, 1)
 }
 
-func TestAdminContentService_CreateCategory_Success(t *testing.T) {
-	db, mock := setupAdminContentDB(t)
-	svc := NewAdminContentService(db)
-
-	input := models.Categories{
-		Name:     "Legenda",
-		ImageUrl: "https://img/legenda.png",
-	}
-
-	mock.ExpectBegin()
-	mock.ExpectQuery(`INSERT INTO "categories"`).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
-	mock.ExpectCommit()
-
-	result, err := svc.CreateCategory(input)
-	require.NoError(t, err)
-	assert.Equal(t, "Legenda", result.Name)
-}
-
-func TestAdminContentService_CreateCategory_DBError(t *testing.T) {
-	db, mock := setupAdminContentDB(t)
-	svc := NewAdminContentService(db)
-
-	mock.ExpectBegin()
-	mock.ExpectQuery(`INSERT INTO "categories"`).
-		WillReturnError(sql.ErrConnDone)
-	mock.ExpectRollback()
-
-	_, err := svc.CreateCategory(models.Categories{Name: "Fail"})
-	assert.Error(t, err)
-}
-
 func TestAdminContentService_UpdateCategory_NotFound(t *testing.T) {
 	db, mock := setupAdminContentDB(t)
 	svc := NewAdminContentService(db)
@@ -701,34 +669,46 @@ func TestAdminContentService_UpdateCategory_Success(t *testing.T) {
 	assert.NotNil(t, result)
 }
 
-func TestAdminContentService_DeleteCategory(t *testing.T) {
+func TestAdminContentService_UpdateCategory_RejectsBadImage(t *testing.T) {
 	db, mock := setupAdminContentDB(t)
 	svc := NewAdminContentService(db)
 
-	id := uuid.New().String()
-	mock.ExpectBegin()
-	mock.ExpectExec(`UPDATE "categories" SET "is_deleted"=\$1,"updated_at"=\$2 WHERE id = \$3`).
-		WithArgs(true, sqlmock.AnyArg(), id).
-		WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectCommit()
-
-	err := svc.DeleteCategory(id)
-	assert.NoError(t, err)
+	for url, code := range map[string]string{
+		"http://img.example.com/a.png":           "INVALID_URL",
+		"https://github.com/o/r/blob/main/a.png": "NOT_A_FILE",
+		"https://media.example.com/a.mp3":        "WRONG_KIND",
+	} {
+		_, err := svc.UpdateCategory(uuid.New().String(), models.Categories{Name: "Huruf", ImageUrl: url})
+		var imgErr *CategoryImageError
+		require.ErrorAs(t, err, &imgErr, url)
+		assert.Equal(t, code, imgErr.Code, url)
+	}
+	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestAdminContentService_ToggleCategoryVisibility(t *testing.T) {
+func TestAdminContentService_UpdateCategory_KeepsKey(t *testing.T) {
 	db, mock := setupAdminContentDB(t)
 	svc := NewAdminContentService(db)
 
-	id := uuid.New().String()
+	id := uuid.New()
+	now := time.Now()
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "categories" WHERE id = $1 AND is_deleted = false`)).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "key", "name", "description", "image_url", "hidden", "is_deleted", "created_at", "updated_at"}).
+			AddRow(id, "huruf", "Huruf", "Kenal huruf", "", false, false, now, now))
 	mock.ExpectBegin()
-	mock.ExpectExec(`UPDATE "categories" SET "hidden"=\$1,"updated_at"=\$2 WHERE id = \$3`).
-		WithArgs(false, sqlmock.AnyArg(), id).
+	// Only name, description and image_url (plus updated_at) are written — never key.
+	mock.ExpectExec(regexp.QuoteMeta(`UPDATE "categories" SET "updated_at"=$1,"name"=$2,"description"=$3,"image_url"=$4 WHERE "id" = $5`)).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectCommit()
 
-	err := svc.ToggleCategoryVisibility(id, false)
-	assert.NoError(t, err)
+	other := "dongeng"
+	result, err := svc.UpdateCategory(id.String(), models.Categories{
+		Key: &other, Name: "Huruf Seru", Description: "Ayo baca!", ImageUrl: "https://media.example.com/huruf.png",
+	})
+	require.NoError(t, err)
+	require.NotNil(t, result.Key)
+	assert.Equal(t, "huruf", *result.Key)
+	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
 // ─── Dongeng Categories ─────────────────────────────────────────────────────────

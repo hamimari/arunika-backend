@@ -14,6 +14,7 @@ import (
 type ProductService struct {
 	db     *gorm.DB
 	strike *StrikePriceService
+	play   *PlayPriceSyncService
 }
 
 func NewProductService(db *gorm.DB) *ProductService {
@@ -24,6 +25,12 @@ func NewProductService(db *gorm.DB) *ProductService {
 // effective strike price. Without it, only the stored override is shown.
 func (s *ProductService) WithStrikePricing(strike *StrikePriceService) *ProductService {
 	s.strike = strike
+	return s
+}
+
+// WithPlaySync pushes price and SKU changes to Google Play.
+func (s *ProductService) WithPlaySync(play *PlayPriceSyncService) *ProductService {
+	s.play = play
 	return s
 }
 
@@ -62,6 +69,15 @@ func normalizeSKU(sku *string) *string {
 	return &trimmed
 }
 
+// sameSKU compares two Google Play SKUs, ignoring blanks and whitespace.
+func sameSKU(a, b *string) bool {
+	a, b = normalizeSKU(a), normalizeSKU(b)
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
 // ensurePlaySKUFree rejects a SKU already sold by another product or by a
 // package: purchases and recoveries look the item up by SKU, so two items
 // sharing one would be mixed up. exceptProductID excludes the product being
@@ -86,7 +102,19 @@ func (s *ProductService) ensurePlaySKUFree(sku string, exceptProductID *uuid.UUI
 }
 
 // Create inserts a product and its single content mapping row in one transaction.
+// validatePriceStep enforces the cart's Rp 1.000 price step: every cart
+// total must map to one pre-registered store product.
+func validatePriceStep(priceIdr int64) error {
+	if priceIdr < 0 || priceIdr%CartPriceStepIdr != 0 {
+		return validationErrorf("harga harus kelipatan Rp 1.000 (maksimal total keranjang Rp 500.000)")
+	}
+	return nil
+}
+
 func (s *ProductService) Create(input CreateProductInput) (*models.Product, error) {
+	if err := validatePriceStep(input.PriceIdr); err != nil {
+		return nil, err
+	}
 	feature, err := models.FindFeatureByCode(s.db, input.FeatureCode)
 	if err != nil {
 		return nil, err
@@ -128,7 +156,11 @@ func (s *ProductService) Create(input CreateProductInput) (*models.Product, erro
 	if err != nil {
 		return nil, err
 	}
-	return &product, nil
+	if sku == nil {
+		return &product, nil
+	}
+	s.play.Changed(PlaySyncProduct, product.ID.String(), true)
+	return models.FindProductByID(s.db, product.ID)
 }
 
 // List returns every product (admin use).
@@ -160,6 +192,7 @@ type AdminProductView struct {
 	// resolves to right now (override, else the feature's global rule).
 	models.StrikeOverride
 	models.StrikeDisplay
+	models.PlaySync
 }
 
 // ListEnriched returns every product with its display name, feature code,
@@ -187,6 +220,7 @@ func (s *ProductService) ListEnriched() ([]AdminProductView, error) {
 			PlayProductID: p.PlayProductID,
 
 			StrikeOverride: p.StrikeOverride,
+			PlaySync:       p.PlaySync,
 		}
 		var feature models.Feature
 		if err := s.db.Where("id = ?", p.FeatureID).First(&feature).Error; err == nil {
@@ -258,6 +292,9 @@ func (s *ProductService) GetByID(id uuid.UUID) (*models.Product, error) {
 // global rule). The content it unlocks (its AR card / dongeng mapping) is
 // permanent and not editable.
 func (s *ProductService) Update(id uuid.UUID, priceIdr int64, strike StrikeInput, play PlayProductUpdate) (*models.Product, error) {
+	if err := validatePriceStep(priceIdr); err != nil {
+		return nil, err
+	}
 	o, err := strike.ToOverride(time.Now())
 	if err != nil {
 		return nil, err
@@ -278,9 +315,21 @@ func (s *ProductService) Update(id uuid.UUID, priceIdr int64, strike StrikeInput
 		}
 		updates["play_product_id"] = sku
 	}
+	var before *models.Product
+	if s.play != nil {
+		if before, err = models.FindProductByID(s.db, id); err != nil {
+			return nil, err
+		}
+	}
 	err = s.db.Model(&models.Product{}).Where("id = ?", id).Updates(updates).Error
 	if err != nil {
 		return nil, err
+	}
+	if before != nil {
+		skuChanged := play.Set && !sameSKU(before.PlayProductID, play.SKU)
+		if skuChanged || before.PriceIdr != priceIdr {
+			s.play.Changed(PlaySyncProduct, id.String(), skuChanged)
+		}
 	}
 	return models.FindProductByID(s.db, id)
 }
