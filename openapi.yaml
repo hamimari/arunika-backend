@@ -3215,6 +3215,28 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AuthError" }
+  /admin/users/{id}/password-reset:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [admin]
+      summary: Send the user what "Lupa password" would send (audited)
+      operationId: postadmin_users_id_password_reset
+      security: [{ adminAuth: [] }]
+      description: >-
+        A reset link for a verified password account, Google guidance for a
+        Google-only account, otherwise nothing. Never shows or sets a password.
+      responses:
+        "202":
+          description: Accepted
+        "4XX":
+          description: Client error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthError" }
   /admin/users/{id}/permission:
     parameters:
       - name: id

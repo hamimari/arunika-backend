@@ -385,11 +385,13 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		admin.PATCH("/users/:id/permission", adminUserHandler.UpdatePermission)
 
 		// Akun pengguna (sign-in support). Never exposes secrets.
-		adminAccounts := handlers.NewAdminAccountHandler(reg.LoginMethodsService, reg.ConsentService, reg.AuthEventService)
+		adminAccounts := handlers.NewAdminAccountHandler(reg.LoginMethodsService, reg.ConsentService, reg.AuthEventService).
+			WithPasswordReset(reg.AuthService, reg.AuditService)
 		admin.GET("/users/:id/login-methods", adminAccounts.ListLoginMethods)
 		admin.GET("/users/:id/consents", adminAccounts.ListConsents)
 		admin.GET("/users/:id/auth-events", adminAccounts.ListAuthEvents)
 		admin.DELETE("/users/:id/login-methods/google", adminAccounts.UnlinkGoogle)
+		admin.POST("/users/:id/password-reset", adminAccounts.SendPasswordReset)
 
 		// Campaigns
 		admin.GET("/campaigns", adminCampaignHandler.List)

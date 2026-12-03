@@ -1,11 +1,13 @@
 package handlers
 
 import (
+	"log/slog"
 	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"arunika_backend/services"
 )
@@ -133,10 +135,52 @@ type AdminAccountHandler struct {
 	methods  *services.LoginMethodsService
 	consents *services.ConsentService
 	events   *services.AuthEventService
+	auth     passwordResetSender
+	audit    adminAuditRecorder
+}
+
+type passwordResetSender interface {
+	SendPasswordResetFor(userID uuid.UUID) error
+}
+
+type adminAuditRecorder interface {
+	Record(tx *gorm.DB, adminID uuid.UUID, action, entityType, entityID string, before, after interface{}) error
 }
 
 func NewAdminAccountHandler(m *services.LoginMethodsService, cs *services.ConsentService, ev *services.AuthEventService) *AdminAccountHandler {
 	return &AdminAccountHandler{methods: m, consents: cs, events: ev}
+}
+
+// WithPasswordReset enables POST /admin/users/:id/password-reset.
+func (h *AdminAccountHandler) WithPasswordReset(auth passwordResetSender, audit adminAuditRecorder) *AdminAccountHandler {
+	h.auth = auth
+	h.audit = audit
+	return h
+}
+
+// SendPasswordReset handles POST /admin/users/:id/password-reset (PRD B3,
+// "Kirim reset password"). It sends what the user would get from "Lupa
+// password", so it never reveals or sets a password, and it is audited.
+func (h *AdminAccountHandler) SendPasswordReset(c *gin.Context) {
+	userID, ok := pathUserID(c)
+	if !ok {
+		return
+	}
+	adminID, ok := adminIDFrom(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	if err := h.auth.SendPasswordResetFor(userID); err != nil {
+		writeAuthError(c, err)
+		return
+	}
+	if h.audit != nil {
+		if err := h.audit.Record(nil, adminID, "user.password_reset_sent", "user", userID.String(), nil, nil); err != nil {
+			slog.Warn("audit password reset", "error", err)
+		}
+	}
+	c.Status(http.StatusAccepted)
 }
 
 func pathUserID(c *gin.Context) (uuid.UUID, bool) {

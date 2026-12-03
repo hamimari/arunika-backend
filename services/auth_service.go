@@ -212,6 +212,22 @@ func (s *AuthService) RevokeToken(ctx *gin.Context, jti string, exp time.Time) e
 	return s.redis.Set(ctx, "blacklist:"+jti, "revoked", ttl).Err()
 }
 
+// SendPasswordResetFor runs the forgot-password flow for an account by ID,
+// for the backoffice "Kirim reset password" action (PRD B3). The user gets
+// exactly what they would get by asking themselves: a reset link if the
+// address is verified, Google guidance if they have no password, otherwise
+// nothing. ErrAccountNotFound when there is no live account.
+func (s *AuthService) SendPasswordResetFor(userID uuid.UUID) error {
+	var user models.Parent
+	if err := s.db.Where("id = ? AND is_deleted = false", userID).First(&user).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrAccountNotFound
+		}
+		return err
+	}
+	return s.ForgotPassword(user.EmailAddress)
+}
+
 // ForgotPassword always returns nil for an unknown email — the caller
 // (AuthHandler.ForgotPassword) must respond identically whether or not the
 // account exists, otherwise this endpoint becomes an account-enumeration

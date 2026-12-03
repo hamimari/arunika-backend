@@ -284,8 +284,23 @@ func TestAdmin_AkunPengguna(t *testing.T) {
 	env.DB.Model(&models.AdminAuditLog{}).Where("action = ? AND entity_id = ?", "login_method.unlink", acc.ID).Count(&audits)
 	assert.EqualValues(t, 1, audits)
 
+	// "Kirim reset password" is accepted and audited.
+	res = env.POST("/admin/users/"+acc.ID+"/password-reset", admin, nil)
+	require.Equal(t, http.StatusAccepted, res.Code, string(res.Body))
+	env.DB.Model(&models.AdminAuditLog{}).Where("action = ? AND entity_id = ?", "user.password_reset_sent", acc.ID).Count(&audits)
+	assert.EqualValues(t, 1, audits)
+	assert.Equal(t, http.StatusNotFound,
+		env.POST("/admin/users/"+uuid.NewString()+"/password-reset", admin, nil).Code)
+
+	// B1: search finds the account by its user ID.
+	res = env.GET("/admin/users?search="+acc.ID, admin)
+	require.Equal(t, http.StatusOK, res.Code)
+	assert.Contains(t, string(res.Body), acc.ID)
+	assert.Contains(t, string(res.Body), `"total":1`)
+
 	// Users cannot reach the admin API.
 	assert.Equal(t, http.StatusForbidden, env.GET("/admin/users/"+acc.ID+"/login-methods", acc.Token).Code)
+	assert.Equal(t, http.StatusForbidden, env.POST("/admin/users/"+acc.ID+"/password-reset", acc.Token, nil).Code)
 }
 
 func uuidOf(t *testing.T, id string) uuid.UUID {
