@@ -1,7 +1,11 @@
 package registry
 
 import (
+	"arunika_backend/nature"
+	"context"
+	"net/http"
 	"os"
+	"time"
 
 	"arunika_backend/services"
 	"arunika_backend/storage"
@@ -25,7 +29,6 @@ type ServiceRegistry struct {
 	DongengService         *services.DongengService
 	TracingService         *services.TracingService
 	CountingService        *services.CountingService
-	BadgeService           *services.BadgeService
 	PaymentService         *services.PaymentService
 	NotificationService    *services.NotificationService
 	GrowthService          *services.GrowthService
@@ -45,6 +48,8 @@ type ServiceRegistry struct {
 	HurufAdminService      *services.HurufAdminService
 	AngkaService           *services.AngkaService
 	AngkaAdminService      *services.AngkaAdminService
+	NatureService          *services.NatureService
+	NatureAdminService     *services.NatureAdminService
 	// MediaLocalDir is set when media are stored on local disk (dev, e2e)
 	// and served by the API under /media.
 	MediaLocalDir string
@@ -65,6 +70,7 @@ func NewServiceRegistry(db *gorm.DB, redis *redis.Client) *ServiceRegistry {
 	}
 	auditSvc := services.NewAuditService(db)
 	assetSvc := services.NewAssetService(db, store, auditSvc)
+	natureSvc := newNatureService(db, redis, entitlementSvc, store)
 	return &ServiceRegistry{
 		DB:                     db,
 		AuthService:            services.NewAuthService(db, redis),
@@ -81,7 +87,6 @@ func NewServiceRegistry(db *gorm.DB, redis *redis.Client) *ServiceRegistry {
 		DongengService:         services.NewDongengService(db, productSvc, entitlementSvc).WithStrikePricing(strikeSvc),
 		TracingService:         services.NewTracingService(db),
 		CountingService:        services.NewCountingService(db),
-		BadgeService:           services.NewBadgeService(db),
 		PaymentService:         services.NewPaymentService(db, entitlementSvc).WithNotifications(notificationSvc),
 		NotificationService:    notificationSvc,
 		GrowthService:          services.NewGrowthService(db),
@@ -101,6 +106,48 @@ func NewServiceRegistry(db *gorm.DB, redis *redis.Client) *ServiceRegistry {
 		HurufAdminService:      services.NewHurufAdminService(db, assetSvc, auditSvc),
 		AngkaService:           services.NewAngkaService(db, assetSvc, entitlementSvc),
 		AngkaAdminService:      services.NewAngkaAdminService(db, assetSvc, auditSvc),
+		NatureService:          natureSvc,
+		NatureAdminService:     services.NewNatureAdminService(db, auditSvc, services.NewHTTPAudioChecker(), natureSvc),
 		MediaLocalDir:          mediaDir,
 	}
+}
+
+// newNatureService wires Tanya Alam: providers from the environment, counters
+// on Redis (in memory when Redis is not configured).
+func newNatureService(db *gorm.DB, rdb *redis.Client, entitlements *services.EntitlementService, store storage.ObjectStore) *services.NatureService {
+	var counters services.NatureCounters = services.NewMemNatureCounters()
+	if rdb != nil {
+		counters = services.NewRedisNatureCounters(rdb)
+	}
+	lib := &nature.DBStore{DB: db}
+	providers := map[string]nature.Provider{}
+	if key := os.Getenv("PLANTNET_API_KEY"); key != "" {
+		providers[nature.ProviderPlantNet] = &nature.PlantNet{
+			APIKey: key,
+			Plan: func() string {
+				set, err := lib.LoadSettings(context.Background())
+				if err != nil {
+					return "free"
+				}
+				return set.PlantNetPlan
+			},
+			Guard: 450,
+		}
+	}
+	// nature-clip runs on the internal network; without a URL the adapter is
+	// not wired at all, so the router falls back to Pl@ntNet and templates
+	// rather than calling something that is not there.
+	if url := os.Getenv("NATURE_CLIP_URL"); url != "" {
+		providers[nature.ProviderBioCLIP] = &nature.BioCLIP{
+			BaseURL: url,
+			Client:  &http.Client{Timeout: 4 * time.Second},
+			Labels:  lib.LabelSet,
+		}
+	}
+	svc := services.NewNatureService(db, services.NewTanyaAlamAccess(db, entitlements), entitlements, store,
+		services.NewBadgeService(db), counters, providers)
+	if pn, ok := providers[nature.ProviderPlantNet].(*nature.PlantNet); ok {
+		pn.Counter = svc.DayCounter()
+	}
+	return svc
 }

@@ -36,7 +36,7 @@ type SaveCountingProgressRequest struct {
 	ChildID    uuid.UUID `json:"child_id"    binding:"required"`
 }
 
-// SaveProgress stores a counting answer and awards badges in the same transaction.
+// SaveProgress stores a counting answer.
 func (s *CountingService) SaveProgress(userID uuid.UUID, req SaveCountingProgressRequest) (*models.CountingProgress, error) {
 	progress := models.CountingProgress{
 		UserID:     userID,
@@ -48,12 +48,6 @@ func (s *CountingService) SaveProgress(userID uuid.UUID, req SaveCountingProgres
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&progress).Error; err != nil {
 			return fmt.Errorf("create counting progress: %w", err)
-		}
-		if req.IsCorrect {
-			badgeSvc := NewBadgeService(tx)
-			if err := badgeSvc.CheckAndAward(userID, "counting"); err != nil {
-				slog.Warn("badge check failed for counting", "user_id", userID, "error", err)
-			}
 		}
 		return nil
 	})

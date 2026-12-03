@@ -47,6 +47,7 @@ func main() {
 	startPlayPurchaseReconciliation(svcRegistry.PaymentService)
 	startCartSettlement(svcRegistry.PaymentService)
 	startGrowthPurge(svcRegistry.GrowthService)
+	startNatureMaintenance(svcRegistry.NatureService)
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -112,6 +113,49 @@ func startGrowthPurge(gs *services.GrowthService) {
 		defer ticker.Stop()
 		for range ticker.C {
 			purge()
+		}
+	}()
+}
+
+// startNatureMaintenance deletes expired Tanya Alam photos every 15 minutes
+// (the terms promise 24 hours at most), and daily reduces old candidate lists
+// and sends the cost alert.
+func startNatureMaintenance(ns *services.NatureService) {
+	go func() {
+		photos := time.NewTicker(15 * time.Minute)
+		daily := time.NewTicker(24 * time.Hour)
+		defer photos.Stop()
+		defer daily.Stop()
+		runPhotos := func() {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			if n, err := ns.PurgeExpiredPhotos(ctx); err != nil {
+				slog.Error("nature photo purge failed", "error", err)
+			} else if n > 0 {
+				slog.Info("nature photos purged", "count", n)
+			}
+		}
+		runDaily := func() {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			if n, err := ns.ReduceOldCandidates(); err != nil {
+				slog.Error("nature candidate reduction failed", "error", err)
+			} else if n > 0 {
+				slog.Info("nature candidates reduced", "count", n)
+			}
+			if _, err := ns.CostAlert(ctx, services.SendGenericEmail); err != nil {
+				slog.Error("nature cost alert failed", "error", err)
+			}
+		}
+		runPhotos()
+		runDaily()
+		for {
+			select {
+			case <-photos.C:
+				runPhotos()
+			case <-daily.C:
+				runDaily()
+			}
 		}
 	}()
 }

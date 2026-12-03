@@ -50,7 +50,7 @@ func TestCountingGetQuestions_WithLevel(t *testing.T) {
 
 // ─── SaveProgress ────────────────────────────────────────────────────────────
 
-func TestCountingSaveProgress_Correct_AwardsBadge(t *testing.T) {
+func TestCountingSaveProgress_Correct_Stores(t *testing.T) {
 	db, mock := setupMockDB(t)
 	svc := NewCountingService(db)
 
@@ -64,20 +64,6 @@ func TestCountingSaveProgress_Correct_AwardsBadge(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO "counting_progress"`)).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
 
-	// Badge check: COUNT correct counting answers
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT count(*) FROM "counting_progress" WHERE user_id = $1 AND is_correct = true`)).
-		WithArgs(userID).
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
-
-	// Load badges for counting (empty → no award)
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "badges" WHERE feature = $1`)).
-		WithArgs("counting").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "feature", "level", "threshold"}))
-
-	// All-rounder check
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT count(*)`)).
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
-
 	mock.ExpectCommit()
 
 	req := SaveCountingProgressRequest{
@@ -90,7 +76,7 @@ func TestCountingSaveProgress_Correct_AwardsBadge(t *testing.T) {
 	assert.True(t, progress.IsCorrect)
 }
 
-func TestCountingSaveProgress_Wrong_NoBadgeCheck(t *testing.T) {
+func TestCountingSaveProgress_Wrong_Stores(t *testing.T) {
 	db, mock := setupMockDB(t)
 	svc := NewCountingService(db)
 

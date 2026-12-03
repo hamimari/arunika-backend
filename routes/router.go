@@ -178,10 +178,6 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		counting.POST("/progress", middlewares.SubscriptionMiddleware(reg.DB), countingHandler.SaveProgress)
 	}
 
-	// ── Badges ───────────────────────────────────────────────────────────────
-	badgeHandler := handlers.NewBadgeHandler(reg.BadgeService)
-	r.GET("/badges", middlewares.JWTAuthMiddleware(rdb), badgeHandler.GetBadges)
-
 	// ── Payment ──────────────────────────────────────────────────────────────
 	paymentHandler := handlers.NewPaymentHandler(reg.PaymentService, reg.NotificationService, reg.PremiumPackService, reg.UserService, reg.ProductService, reg.FeatureFlagService)
 	r.POST("/payment/webhook", paymentHandler.Webhook) // no JWT — called by Midtrans
@@ -251,6 +247,25 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		growth.PATCH("/measurements/:id", growthHandler.Update)
 		growth.DELETE("/measurements/:id", growthHandler.Delete)
 		growth.POST("/measurements/:id/restore", growthHandler.Restore)
+	}
+
+	// ── Tanya Alam (nature photos). Needs Akses Premium (402) and the current
+	// Tanya Alam terms (403); config, consent and refused need neither.
+	natureHandler := handlers.NewNatureHandler(reg.NatureService)
+	nat := r.Group("/children/:childId/nature")
+	nat.Use(middlewares.JWTAuthMiddleware(rdb))
+	{
+		nat.GET("/config", natureHandler.Config)
+		nat.POST("/consent", natureHandler.Consent)
+		nat.POST("/refused", natureHandler.Refused)
+		nat.POST("/uploads", natureHandler.NewUpload)
+		nat.POST("/uploads/data", natureHandler.PutUpload)
+		nat.POST("/identify", natureHandler.Identify)
+		nat.POST("/identify/:id/pick", natureHandler.Pick)
+		nat.POST("/identify/:id/wrong", natureHandler.Wrong)
+		nat.POST("/journal", natureHandler.SaveJournal)
+		nat.GET("/journal", natureHandler.Journal)
+		nat.POST("/missions/:id/claim", natureHandler.ClaimMission)
 	}
 
 	// Belajar Huruf (app). Access to non-free letters needs Akses Premium,
@@ -368,6 +383,33 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		adminRoles := handlers.NewAdminRoleHandler(reg.AdminRoleService, reg.AuditService)
 		approver := middlewares.RequireAdminRole(db, models.AdminRoleApprover, models.AdminRoleAdmin)
 		adminOnly := middlewares.RequireAdminRole(db, models.AdminRoleAdmin)
+		adminNature := handlers.NewAdminNatureHandler(reg.NatureAdminService)
+		admin.GET("/nature/species", adminNature.ListSpecies)
+		admin.POST("/nature/species", adminNature.CreateSpecies)
+		admin.GET("/nature/species/:id", adminNature.GetSpecies)
+		admin.PUT("/nature/species/:id", adminNature.SaveSpecies)
+		admin.POST("/nature/species/:id/submit", adminNature.Submit)
+		admin.POST("/nature/species/:id/approve", approver, adminNature.Approve)
+		admin.POST("/nature/species/:id/return", approver, adminNature.Return)
+		admin.PUT("/nature/species/:id/lookalikes", adminNature.SetLookalikes)
+		admin.GET("/nature/templates", adminNature.ListTemplates)
+		admin.PUT("/nature/templates/:group", approver, adminNature.SaveTemplate)
+		admin.GET("/nature/queue", adminNature.Queue)
+		admin.POST("/nature/queue/curate", adminNature.Curate)
+		admin.GET("/nature/quality", adminNature.Quality)
+		admin.GET("/nature/stale-clips", adminNature.StaleClips)
+		admin.GET("/nature/settings", adminNature.Settings)
+		admin.PUT("/nature/settings", approver, adminNature.SaveSettings)
+		admin.GET("/nature/missions", adminNature.Missions)
+		admin.PATCH("/nature/missions/:id", approver, adminNature.SetMissionActive)
+		admin.GET("/nature/badges", adminNature.ListBadges)
+		admin.POST("/nature/badges", adminNature.CreateBadge)
+		admin.PUT("/nature/badges/:id", adminNature.SaveBadge)
+		admin.PATCH("/nature/badges/:id", approver, adminNature.SetBadgeActive)
+		admin.GET("/nature/evaluations", adminOnly, adminNature.ListEvaluations)
+		admin.POST("/nature/evaluations", adminOnly, adminNature.StartEvaluation)
+		admin.GET("/nature/evaluations/:id", adminOnly, adminNature.GetEvaluation)
+		admin.POST("/nature/evaluations/:id/calibration", adminOnly, adminNature.ApplyCalibration)
 		admin.GET("/huruf/letters", adminHuruf.List)
 		admin.GET("/huruf/letters/:id/draft", adminHuruf.GetDraft)
 		admin.PUT("/huruf/letters/:id/draft", adminHuruf.SaveDraft)
@@ -468,14 +510,6 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		admin.PUT("/content/counting-questions/:id", adminContentHandler.UpdateCountingQuestion)
 		admin.DELETE("/content/counting-questions/:id", adminContentHandler.DeleteCountingQuestion)
 		admin.PATCH("/content/counting-questions/:id/visibility", adminContentHandler.ToggleCountingQuestionVisibility)
-
-		// Content — Badges
-		admin.GET("/content/badges", adminContentHandler.ListBadges)
-		admin.POST("/content/badges", adminContentHandler.CreateBadge)
-		admin.GET("/content/badges/:id", adminContentHandler.GetBadge)
-		admin.PUT("/content/badges/:id", adminContentHandler.UpdateBadge)
-		admin.DELETE("/content/badges/:id", adminContentHandler.DeleteBadge)
-		admin.PATCH("/content/badges/:id/visibility", adminContentHandler.ToggleBadgeVisibility)
 
 		// Content — Categories
 		admin.GET("/content/categories", adminContentHandler.ListCategories)

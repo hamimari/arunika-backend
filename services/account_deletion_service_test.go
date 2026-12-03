@@ -50,7 +50,7 @@ func TestAccountDeletionService_DeleteAccount_Success(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	for _, table := range []string{
-		"user_badges", "tracing_progress", "counting_progress", "dongeng_play_history",
+		"tracing_progress", "counting_progress", "dongeng_play_history",
 		"user_entitlements", "user_subscriptions", "notifications", "fcm_tokens",
 		"user_sessions", "refresh_tokens", "user_consents",
 	} {
