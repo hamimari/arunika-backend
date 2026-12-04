@@ -676,6 +676,11 @@ func (s *BhService) RecordCheck(userID, childID uuid.UUID, req RecordCheckReques
 			var existing models.BhCheck
 			if err := tx.Where("id = ? AND child_id = ?", *req.ID, childID).First(&existing).Error; err == nil {
 				view.ID, view.Outcome = existing.ID, existing.Outcome
+				// Susun finishes after the check was recorded: replaying the
+				// same check with built=true marks the word as built.
+				if req.Built && !existing.Built && existing.Outcome == models.BhOutcomeRight {
+					return tx.Model(&existing).Update("built", true).Error
+				}
 				return nil
 			}
 		}
