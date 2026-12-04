@@ -85,6 +85,17 @@ func (s *NotificationService) SendToUser(userID uuid.UUID, notifType string, msg
 		return 0, 0, err
 	}
 
+	// The app marks the row read when the push is tapped. Copied, so the
+	// caller's map is never changed.
+	if msg.Data != nil {
+		data := make(map[string]string, len(msg.Data)+1)
+		for k, v := range msg.Data {
+			data[k] = v
+		}
+		data["notification_id"] = notif.ID.String()
+		msg.Data = data
+	}
+
 	// Fetch all FCM tokens for user.
 	var tokens []models.FCMToken
 	if err := s.db.Where("user_id = ?", userID).Find(&tokens).Error; err != nil {

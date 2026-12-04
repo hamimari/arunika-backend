@@ -50,6 +50,9 @@ func (s *AccountDeletionService) DeleteAccount(userID uuid.UUID) error {
 					return fmt.Errorf("delete berburu huruf data: %w", err)
 				}
 			}
+			if err := tx.Where("child_id IN ?", childIDs).Delete(&models.PlayEvent{}).Error; err != nil {
+				return fmt.Errorf("delete play events: %w", err)
+			}
 			if err := tx.Where("child_id IN ?", childIDs).Delete(&models.GrowthMeasurement{}).Error; err != nil {
 				return fmt.Errorf("delete growth measurements: %w", err)
 			}
@@ -84,6 +87,8 @@ func (s *AccountDeletionService) DeleteAccount(userID uuid.UUID) error {
 			col   string
 		}{
 			{&models.UserBadge{}, "user_id"},
+			{&models.NotificationPreference{}, "user_id"},
+			{&models.ReportSummaryLog{}, "user_id"},
 			{&models.TracingProgress{}, "user_id"},
 			{&models.CountingProgress{}, "user_id"},
 			{&models.DongengPlayHistory{}, "user_id"},

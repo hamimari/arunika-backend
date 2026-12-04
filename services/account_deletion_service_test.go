@@ -39,6 +39,9 @@ func TestAccountDeletionService_DeleteAccount_Success(t *testing.T) {
 			WillReturnResult(sqlmock.NewResult(0, 0))
 	}
 
+	mock.ExpectExec(regexp.QuoteMeta(`DELETE FROM "play_events" WHERE child_id IN ($1)`)).
+		WithArgs(childID).
+		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(regexp.QuoteMeta(`DELETE FROM "growth_measurements" WHERE child_id IN ($1)`)).
 		WithArgs(childID).
 		WillReturnResult(sqlmock.NewResult(0, 0))
@@ -67,7 +70,7 @@ func TestAccountDeletionService_DeleteAccount_Success(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	for _, table := range []string{
-		"user_badges", "tracing_progress", "counting_progress", "dongeng_play_history",
+		"user_badges", "notification_preferences", "report_summary_log", "tracing_progress", "counting_progress", "dongeng_play_history",
 		"user_entitlements", "user_subscriptions", "notifications", "fcm_tokens",
 		"user_sessions", "refresh_tokens", "user_consents", "user_identities",
 	} {

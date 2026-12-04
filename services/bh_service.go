@@ -1063,42 +1063,20 @@ func bhMastery(found, built int, confusions map[string]int) string {
 // RecomputeLetter rebuilds one child's stats for one letter over 14 days.
 func (s *BhService) RecomputeLetter(childID uuid.UUID, letter string) (*models.BhLetterStats, error) {
 	since := s.now().Add(-bhMasteryWindowDays * 24 * time.Hour)
-	var agg struct {
-		Found int
-		Built int
-	}
-	if err := s.db.Model(&models.BhCheck{}).
-		Select("COUNT(*) FILTER (WHERE outcome = 'right') AS found, COUNT(*) FILTER (WHERE outcome = 'right' AND built) AS built").
-		Where("child_id = ? AND letter = ? AND created_at >= ?", childID, letter, since).
-		Scan(&agg).Error; err != nil {
+	window, err := bhLetterWindow(s.db, childID, since, time.Time{}, letter)
+	if err != nil {
 		return nil, err
 	}
-	// Confusions: another letter's word photographed for this letter, or a
-	// "bukan itu" report whose real word starts with another letter.
-	var conf []struct {
-		Letter string
-		N      int
+	agg := window[letter]
+	if agg == nil {
+		agg = newBhLetterAgg()
 	}
-	if err := s.db.Raw(`
-		SELECT w.letter AS letter, COUNT(*) AS n
-		FROM bh_checks c
-		JOIN bh_words w ON w.id = CASE WHEN c.reported AND c.actual_word_id IS NOT NULL THEN c.actual_word_id ELSE c.word_id END
-		WHERE c.child_id = ? AND c.letter = ? AND c.created_at >= ?
-		  AND (c.outcome = 'other_letter' OR c.reported)
-		  AND w.letter <> c.letter
-		GROUP BY w.letter`, childID, letter, since).Scan(&conf).Error; err != nil {
-		return nil, err
-	}
-	confusions := map[string]int{}
-	for _, c := range conf {
-		confusions[c.Letter] = c.N
-	}
-	raw, _ := json.Marshal(confusions)
+	raw, _ := json.Marshal(agg.Confusions)
 	st := models.BhLetterStats{
 		ChildID: childID, Letter: letter, Found: agg.Found, Built: agg.Built,
-		Confusions: raw, Mastery: bhMastery(agg.Found, agg.Built, confusions), UpdatedAt: s.now(),
+		Confusions: raw, Mastery: bhMastery(agg.Found, agg.Built, agg.Confusions), UpdatedAt: s.now(),
 	}
-	err := s.db.Clauses(clause.OnConflict{
+	err = s.db.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "child_id"}, {Name: "letter"}},
 		DoUpdates: clause.AssignmentColumns([]string{"found", "built", "confusions", "mastery", "updated_at"}),
 	}).Create(&st).Error
@@ -1199,20 +1177,9 @@ func (s *BhService) Report(userID, childID uuid.UUID, week string) (*BhReport, e
 	to := from.AddDate(0, 0, 7)
 	r := &BhReport{Week: week, From: from.Format("2006-01-02"), To: to.AddDate(0, 0, -1).Format("2006-01-02"), Full: premium,
 		Letters: []BhReportLetter{}, Goals: []BhReportGoal{}}
-	var tot struct {
-		Found        int
-		LettersKnown int
-		Built        int
-	}
-	if err := s.db.Model(&models.BhCheck{}).
-		Select(`COUNT(DISTINCT word_id) FILTER (WHERE outcome IN ('right','other_letter')) AS found,
-			COUNT(DISTINCT letter) FILTER (WHERE outcome = 'right') AS letters_known,
-			COUNT(*) FILTER (WHERE outcome = 'right' AND built) AS built`).
-		Where("child_id = ? AND created_at >= ? AND created_at < ?", childID, from, to).
-		Scan(&tot).Error; err != nil {
+	if r.Found, r.LettersKnown, r.Built, err = bhWeekTotals(s.db, childID, from, to); err != nil {
 		return nil, err
 	}
-	r.Found, r.LettersKnown, r.Built = tot.Found, tot.LettersKnown, tot.Built
 	if !premium {
 		return r, nil
 	}
@@ -1221,38 +1188,24 @@ func (s *BhService) Report(userID, childID uuid.UUID, week string) (*BhReport, e
 	if err := s.db.Where("child_id = ?", childID).Order("letter").Find(&stats).Error; err != nil {
 		return nil, err
 	}
-	var wordRows []struct {
-		Letter string
-		Word   string
-	}
-	if err := s.db.Raw(`
-		SELECT DISTINCT c.letter, w.word FROM bh_checks c JOIN bh_words w ON w.id = c.word_id
-		WHERE c.child_id = ? AND c.outcome = 'right' AND c.created_at >= ?
-		ORDER BY c.letter, w.word`, childID, s.now().Add(-bhMasteryWindowDays*24*time.Hour)).Scan(&wordRows).Error; err != nil {
+	now := s.now()
+	window, err := bhLetterWindow(s.db, childID, now.Add(-bhMasteryWindowDays*24*time.Hour), time.Time{}, "")
+	if err != nil {
 		return nil, err
 	}
-	words := map[string][]string{}
-	for _, w := range wordRows {
-		words[w.Letter] = append(words[w.Letter], w.Word)
-	}
-	var best *BhSuggestion
-	bestN := 0
+	stored := map[string]*bhLetterAgg{}
 	for _, st := range stats {
 		conf := map[string]int{}
 		_ = json.Unmarshal(st.Confusions, &conf)
-		ws := words[st.Letter]
-		if ws == nil {
-			ws = []string{}
+		ws := []string{}
+		if a := window[st.Letter]; a != nil {
+			ws = a.Words
 		}
 		r.Letters = append(r.Letters, BhReportLetter{Letter: st.Letter, Mastery: st.Mastery, Found: st.Found,
 			Built: st.Built, Words: ws, Confusions: conf})
-		for other, n := range conf {
-			if n > bestN || (n == bestN && best != nil && other < best.ConfusedWith) {
-				bestN, best = n, &BhSuggestion{Letter: st.Letter, ConfusedWith: other}
-			}
-		}
+		stored[st.Letter] = &bhLetterAgg{Confusions: conf}
 	}
-	if best != nil {
+	if best := bhFocus(stored); best != nil {
 		ws, err := s.liveSafeWords(best.ConfusedWith)
 		if err != nil {
 			return nil, err
@@ -1263,38 +1216,8 @@ func (s *BhService) Report(userID, childID uuid.UUID, week string) (*BhReport, e
 		}
 		r.Suggestion = best
 	}
-
-	var lv []struct {
-		Level  int
-		Total  int
-		Right  int
-		Builts int
-	}
-	if err := s.db.Model(&models.BhCheck{}).
-		Select("level, COUNT(*) AS total, COUNT(*) FILTER (WHERE outcome = 'right') AS right, COUNT(*) FILTER (WHERE built) AS builts").
-		Where("child_id = ?", childID).Group("level").Scan(&lv).Error; err != nil {
+	if r.Goals, err = bhGoals(s.db, childID); err != nil {
 		return nil, err
-	}
-	byLevel := map[int]struct{ total, right, built int }{}
-	for _, l := range lv {
-		byLevel[l.Level] = struct{ total, right, built int }{l.Total, l.Right, l.Builts}
-	}
-	goal := func(key string, total, right int) BhReportGoal {
-		switch {
-		case right > 0 && total > 0 && right*100/total >= 80:
-			return BhReportGoal{Key: key, Status: "done", Progress: 100}
-		case right > 0:
-			return BhReportGoal{Key: key, Status: "progress", Progress: right * 100 / total}
-		default:
-			return BhReportGoal{Key: key, Status: "not_started"}
-		}
-	}
-	l1, l2, l3 := byLevel[1], byLevel[2], byLevel[3]
-	r.Goals = []BhReportGoal{
-		goal("bentuk_nama_huruf", l1.total+l2.total+l3.total, l1.right+l2.right+l3.right),
-		goal("bunyi_awal", l1.total, l1.right),
-		goal("suku_kata", l2.total, l2.right),
-		goal("susun_huruf", l3.total, l3.built),
 	}
 	return r, nil
 }

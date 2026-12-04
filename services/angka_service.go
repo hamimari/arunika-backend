@@ -687,6 +687,8 @@ type AngkaReport struct {
 	PerCount       []AngkaCountAccuracy `json:"per_count"`
 	PerMode        []AngkaModeAccuracy  `json:"per_mode"`
 	TracingDone    []int                `json:"tracing_done"`
+	// Full is false for a free account: the Premium lists are empty.
+	Full bool `json:"full"`
 }
 
 // reportWindow is how far back accuracy looks.
@@ -708,11 +710,14 @@ type countRow struct {
 
 // countAccuracy is first-try answers per count for a child since a time,
 // optionally limited to min..max.
-func countAccuracy(tx *gorm.DB, childID uuid.UUID, since time.Time, min, max int) ([]countRow, error) {
+func countAccuracy(tx *gorm.DB, childID uuid.UUID, since, until time.Time, min, max int) ([]countRow, error) {
 	var rows []countRow
 	q := tx.Model(&models.AngkaQuestionResult{}).
 		Select("count, COUNT(*) AS n, SUM(CASE WHEN first_correct THEN 1 ELSE 0 END) AS ok").
 		Where("child_id = ? AND answered_at > ?", childID, since)
+	if !until.IsZero() {
+		q = q.Where("answered_at < ?", until)
+	}
 	if max > 0 {
 		q = q.Where("count BETWEEN ? AND ?", min, max)
 	}
@@ -728,15 +733,36 @@ func (s *AngkaService) Report(userID, childID uuid.UUID) (*AngkaReport, error) {
 	if err != nil {
 		return nil, err
 	}
-	l, err := loadLadder(s.db, startAge(c.DateOfBirth, s.now()), true)
+	premium, err := s.entitlement.HasActiveSubscription(userID)
 	if err != nil {
 		return nil, err
 	}
-	progress, err := childProgress(s.db, childID)
+	now := s.now()
+	r, err := angkaReportCore(s.db, c, now, time.Time{}, nil, nil)
 	if err != nil {
 		return nil, err
 	}
-	traced, err := tracedDigits(s.db, childID)
+	r.Full = premium
+	if !premium {
+		r.PerCount, r.PerMode, r.TracingDone = []AngkaCountAccuracy{}, []AngkaModeAccuracy{}, []int{}
+	}
+	return r, nil
+}
+
+// angkaReportCore computes the Angka report numbers. Accuracy covers the 14
+// days before until (zero: up to now, open ended). With weekFrom and weekTo
+// the days played are that calendar week's, else the last 7 days.
+func angkaReportCore(tx *gorm.DB, c *models.Children, now, until time.Time, weekFrom, weekTo *time.Time) (*AngkaReport, error) {
+	childID := c.ID
+	l, err := loadLadder(tx, startAge(c.DateOfBirth, now), true)
+	if err != nil {
+		return nil, err
+	}
+	progress, err := childProgress(tx, childID)
+	if err != nil {
+		return nil, err
+	}
+	traced, err := tracedDigits(tx, childID)
 	if err != nil {
 		return nil, err
 	}
@@ -773,18 +799,25 @@ func (s *AngkaService) Report(userID, childID uuid.UUID) (*AngkaReport, error) {
 		}
 	}
 
-	now := s.now()
 	var days int64
-	if err := s.db.Model(&models.AngkaQuestionResult{}).
-		Where("child_id = ? AND answered_at > ?", childID, now.Add(-7*24*time.Hour)).
-		Select("COUNT(DISTINCT (answered_at AT TIME ZONE 'Asia/Jakarta')::date)").
+	q := tx.Model(&models.AngkaQuestionResult{}).Where("child_id = ?", childID)
+	if weekFrom != nil && weekTo != nil {
+		q = q.Where("answered_at >= ? AND answered_at < ?", *weekFrom, *weekTo)
+	} else {
+		q = q.Where("answered_at > ?", now.Add(-7*24*time.Hour))
+	}
+	if err := q.Select("COUNT(DISTINCT (answered_at AT TIME ZONE 'Asia/Jakarta')::date)").
 		Scan(&days).Error; err != nil {
 		return nil, err
 	}
 	r.DaysPlayedWeek = int(days)
 
-	since := now.Add(-reportWindow)
-	perCount, err := countAccuracy(s.db, childID, since, r.Range.Min, r.Range.Max)
+	end := until
+	if end.IsZero() {
+		end = now
+	}
+	since := end.Add(-reportWindow)
+	perCount, err := countAccuracy(tx, childID, since, until, r.Range.Min, r.Range.Max)
 	if err != nil {
 		return nil, err
 	}
@@ -803,10 +836,13 @@ func (s *AngkaService) Report(userID, childID uuid.UUID) (*AngkaReport, error) {
 		N          int
 		OK         int
 	}
-	if err := s.db.Model(&models.AngkaQuestionResult{}).
+	mq := tx.Model(&models.AngkaQuestionResult{}).
 		Select("answer_mode, level_id, COUNT(*) AS n, SUM(CASE WHEN first_correct THEN 1 ELSE 0 END) AS ok").
-		Where("child_id = ? AND answered_at > ?", childID, since).
-		Group("answer_mode, level_id").Scan(&perMode).Error; err != nil {
+		Where("child_id = ? AND answered_at > ?", childID, since)
+	if !until.IsZero() {
+		mq = mq.Where("answered_at < ?", until)
+	}
+	if err := mq.Group("answer_mode, level_id").Scan(&perMode).Error; err != nil {
 		return nil, err
 	}
 	for _, mode := range []string{models.AngkaAnswerPick3, models.AngkaAnswerPad} {
@@ -835,8 +871,8 @@ func (s *AngkaService) Report(userID, childID uuid.UUID) (*AngkaReport, error) {
 // weakCounts are up to 3 counts in min..max the child often gets wrong on
 // the first try: at least 2 answers in the report window and below 85%,
 // weakest first.
-func weakCounts(tx *gorm.DB, childID uuid.UUID, min, max int, since time.Time) ([]int, error) {
-	rows, err := countAccuracy(tx, childID, since, min, max)
+func weakCounts(tx *gorm.DB, childID uuid.UUID, min, max int, since, until time.Time) ([]int, error) {
+	rows, err := countAccuracy(tx, childID, since, until, min, max)
 	if err != nil {
 		return nil, err
 	}

@@ -50,6 +50,8 @@ type ServiceRegistry struct {
 	AngkaAdminService      *services.AngkaAdminService
 	BhService              *services.BhService
 	BhAdminService         *services.BhAdminService
+	ReportService          *services.ReportService
+	ReportAdminService     *services.ReportAdminService
 	GoogleAuthService      *services.GoogleAuthService
 	LoginMethodsService    *services.LoginMethodsService
 	AuthEventService       *services.AuthEventService
@@ -85,7 +87,11 @@ func NewServiceRegistry(db *gorm.DB, redis *redis.Client) *ServiceRegistry {
 	identityStore := services.NewIdentityStore(db)
 	authMailer := services.NewAuthMailer()
 	googleVerifier := googleVerifierFromEnv()
+	bhSvc := services.NewBhService(db, redis, assetSvc, entitlementSvc, services.VisionClassifierFromEnv())
+	reportSvc := services.NewReportService(db, redis, entitlementSvc, bhSvc, featureFlagSvc, notificationSvc)
 	return &ServiceRegistry{
+		ReportService:          reportSvc,
+		ReportAdminService:     services.NewReportAdminService(db, redis, auditSvc, reportSvc),
 		DB:                     db,
 		AuthService:            authSvc,
 		AdminAuthService:       services.NewAdminAuthService(db, redis),
@@ -122,7 +128,7 @@ func NewServiceRegistry(db *gorm.DB, redis *redis.Client) *ServiceRegistry {
 		HurufAdminService:      services.NewHurufAdminService(db, assetSvc, auditSvc),
 		AngkaService:           services.NewAngkaService(db, assetSvc, entitlementSvc),
 		AngkaAdminService:      services.NewAngkaAdminService(db, assetSvc, auditSvc),
-		BhService:              services.NewBhService(db, redis, assetSvc, entitlementSvc, services.VisionClassifierFromEnv()),
+		BhService:              bhSvc,
 		BhAdminService:         services.NewBhAdminService(db, assetSvc, auditSvc),
 		MediaLocalDir:          mediaDir,
 		MediaUploadsEnabled:    os.Getenv("MEDIA_UPLOADS_ENABLED") == "true",

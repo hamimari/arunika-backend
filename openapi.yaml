@@ -5735,3 +5735,145 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /children/{childId}/report:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [report]
+      summary: 'Weekly learning report (?week=YYYY-Www)'
+      operationId: getchildren_childid_report
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "400": { description: Bad request }
+        "401": { description: Unauthorized }
+        "404": { description: Not found }
+  /children/{childId}/report/huruf:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [report]
+      summary: 'Letter report; free tier gets totals only'
+      operationId: getchildren_childid_report_huruf
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "400": { description: Bad request }
+        "401": { description: Unauthorized }
+        "404": { description: Not found }
+  /children/{childId}/report/angka:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [report]
+      summary: 'Number report; free tier gets the header only'
+      operationId: getchildren_childid_report_angka
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "400": { description: Bad request }
+        "401": { description: Unauthorized }
+        "404": { description: Not found }
+  /children/{childId}/play-events:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [report]
+      summary: 'Upload play sessions (ids, feature, seconds only)'
+      operationId: postchildren_childid_play_events
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200": { description: OK }
+        "400": { description: Bad request }
+        "401": { description: Unauthorized }
+        "404": { description: Not found }
+        "429": { description: Too many requests }
+  /notifications/preferences:
+    get:
+      tags: [notifications]
+      summary: 'Notification preferences'
+      operationId: getnotifications_preferences
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+    patch:
+      tags: [notifications]
+      summary: 'Turn the weekly summary on or off'
+      operationId: patchnotifications_preferences
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200": { description: OK }
+        "400": { description: Bad request }
+        "401": { description: Unauthorized }
+  /admin/report/tips:
+    get:
+      tags: [admin]
+      summary: 'Weekly tips (?feature=&status=)'
+      operationId: getadmin_report_tips
+      security: [{ adminAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+    post:
+      tags: [admin]
+      summary: 'Create a tip (publisher to make it live)'
+      operationId: postadmin_report_tips
+      security: [{ adminAuth: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "201": { description: Created }
+        "401": { description: Unauthorized }
+        "403": { description: Publisher role required }
+        "422": { description: Invalid }
+  /admin/report/tips/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    put:
+      tags: [admin]
+      summary: 'Update a tip'
+      operationId: putadmin_report_tips_id
+      security: [{ adminAuth: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "403": { description: Publisher role required }
+        "404": { description: Not found }
+        "422": { description: Invalid }
+  /admin/report/health:
+    get:
+      tags: [admin]
+      summary: 'Report health counts (?days=7|30)'
+      operationId: getadmin_report_health
+      security: [{ adminAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "400": { description: Bad request }
+        "401": { description: Unauthorized }
+  /admin/users/{id}/report-state:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [admin]
+      summary: 'Report numbers per child, no names'
+      operationId: getadmin_users_id_report_state
+      security: [{ adminAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "404": { description: Not found }

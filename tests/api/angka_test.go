@@ -893,7 +893,8 @@ func TestAngka_WeakCountsSnapshot(t *testing.T) {
 	}
 	assert.Greater(t, fives, 2, "weak counts come up more often than the bag's two")
 
-	// The report shows the same picture.
+	// The report shows the same picture, to a subscriber.
+	fixtures.NewSubscription(t, env.DB, parentOf(t, env, user))
 	rep := env.GET("/children/"+child+"/angka/report", user.Token)
 	require.Equal(t, http.StatusOK, rep.Code, string(rep.Body))
 	r := rep.Data()

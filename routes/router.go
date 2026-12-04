@@ -259,6 +259,8 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		notif.GET("", notifHandler.GetNotifications)
 		notif.PATCH("/:id/read", notifHandler.MarkRead)
 		notif.POST("/token", notifHandler.RegisterToken)
+		notif.GET("/preferences", notifHandler.Preferences)
+		notif.PATCH("/preferences", notifHandler.UpdatePreferences)
 	}
 
 	// ── Growth ────────────────────────────────────────────────────────────────
@@ -310,6 +312,18 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		angkaChild.GET("/report", angkaHandler.Report)
 		angkaChild.POST("/tracing/:digit/complete", angkaHandler.CompleteTracing)
 	}
+
+	// Laporan Orang Tua (app). Premium fields are cut by ReportService.
+	reportHandler := handlers.NewReportHandler(reg.ReportService)
+	report := r.Group("/children/:childId/report")
+	report.Use(middlewares.JWTAuthMiddleware(rdb))
+	{
+		report.GET("", reportHandler.Weekly)
+		report.GET("/huruf", reportHandler.Huruf)
+		report.GET("/angka", reportHandler.Angka)
+	}
+	r.POST("/children/:childId/play-events", middlewares.JWTAuthMiddleware(rdb),
+		middlewares.RateLimitMiddleware(rdb, "play-events", 60, time.Minute), reportHandler.IngestPlayEvents)
 
 	// Berburu Huruf (app). Quota and Premium gates are enforced by BhService.
 	bhHandler := handlers.NewBhHandler(reg.BhService)
@@ -429,6 +443,14 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		admin.POST("/bh/words/import", adminBh.Import)
 		admin.PUT("/bh/words/:id", adminBh.Update)
 		admin.GET("/bh/quality", adminBh.Quality)
+		// Laporan Orang Tua. Making a tip live needs the publisher role
+		// (checked in the handler).
+		adminReport := handlers.NewAdminReportHandler(reg.ReportAdminService, db)
+		admin.GET("/report/tips", adminReport.ListTips)
+		admin.POST("/report/tips", adminReport.CreateTip)
+		admin.PUT("/report/tips/:id", adminReport.UpdateTip)
+		admin.GET("/report/health", adminReport.Health)
+		admin.GET("/users/:id/report-state", adminReport.UserState)
 		admin.GET("/huruf/letters", adminHuruf.List)
 		admin.GET("/huruf/letters/:id/draft", adminHuruf.GetDraft)
 		admin.PUT("/huruf/letters/:id/draft", adminHuruf.SaveDraft)
