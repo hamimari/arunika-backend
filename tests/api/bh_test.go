@@ -80,6 +80,15 @@ func TestBh_QuotaCountsOnFirstCheckAndGates(t *testing.T) {
 	assert.Equal(t, "right", check.Data()["outcome"])
 	assert.Equal(t, "belajar", check.Data()["mastery"])
 
+	// Replaying the same check with built=true marks it built, once.
+	replay := env.POST("/children/"+child+"/bh/checks", user.Token, map[string]interface{}{
+		"id": check.Data()["id"], "hunt_id": hunt, "source": "device", "word_id": bola, "built": true,
+	})
+	require.Equal(t, http.StatusCreated, replay.Code, string(replay.Body))
+	var built int64
+	env.DB.Model(&models.BhCheck{}).Where("child_id = ? AND built", child).Count(&built)
+	assert.EqualValues(t, 1, built)
+
 	second := startHunt(env, user.Token, child, map[string]interface{}{"letter": "B"})
 	assert.Equal(t, http.StatusPaymentRequired, second.Code)
 	assert.Equal(t, "quota", second.JSON()["reason"])
