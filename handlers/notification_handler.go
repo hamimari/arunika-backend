@@ -89,3 +89,47 @@ func (h *NotificationHandler) RegisterToken(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
+
+func notificationUser(c *gin.Context) (uuid.UUID, bool) {
+	userID, err := requireUserID(c)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return uuid.Nil, false
+	}
+	return userID, true
+}
+
+// Preferences handles GET /notifications/preferences.
+func (h *NotificationHandler) Preferences(c *gin.Context) {
+	userID, ok := notificationUser(c)
+	if !ok {
+		return
+	}
+	p, err := h.service.Preferences(userID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to read preferences"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": p})
+}
+
+// UpdatePreferences handles PATCH /notifications/preferences.
+func (h *NotificationHandler) UpdatePreferences(c *gin.Context) {
+	userID, ok := notificationUser(c)
+	if !ok {
+		return
+	}
+	var body struct {
+		WeeklySummary *bool `json:"weekly_summary"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil || body.WeeklySummary == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "weekly_summary is required", "code": "INVALID_REQUEST"})
+		return
+	}
+	p, err := h.service.SetWeeklySummary(userID, *body.WeeklySummary)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to save preferences"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": p})
+}

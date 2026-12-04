@@ -51,6 +51,7 @@ func main() {
 	startGrowthPurge(svcRegistry.GrowthService)
 	startAuthEventPrune(svcRegistry.AuthEventService)
 	startBhMastery(svcRegistry.BhService)
+	startReportJobs(svcRegistry.ReportService)
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -163,6 +164,32 @@ func startBhMastery(bh *services.BhService) {
 			} else {
 				slog.Info("berburu huruf mastery job completed", "letters", n)
 			}
+		}
+	}()
+}
+
+// startReportJobs checks every 15 minutes whether the Sunday summary is due,
+// and purges old play sessions once at startup and then daily.
+func startReportJobs(rs *services.ReportService) {
+	go func() {
+		for range time.Tick(15 * time.Minute) {
+			sent, skipped, failed, err := rs.RunSummary(time.Now())
+			if err != nil {
+				slog.Error("report summary job failed", "error", err)
+			}
+			if sent+skipped+failed > 0 {
+				slog.Info("report summary", "sent", sent, "skipped", skipped, "failed", failed)
+			}
+		}
+	}()
+	go func() {
+		for {
+			if n, err := rs.PurgePlayEvents(); err != nil {
+				slog.Error("play event purge failed", "error", err)
+			} else if n > 0 {
+				slog.Info("play events purged", "count", n)
+			}
+			time.Sleep(24 * time.Hour)
 		}
 	}()
 }

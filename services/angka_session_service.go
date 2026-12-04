@@ -202,7 +202,7 @@ func (s *AngkaService) StartSession(userID, childID, levelID uuid.UUID, restart 
 		}
 		weak := []int{}
 		if content.WeakWeighting {
-			if weak, err = weakCounts(tx, childID, content.Range.Min, content.Range.Max, time.Now().Add(-reportWindow)); err != nil {
+			if weak, err = weakCounts(tx, childID, content.Range.Min, content.Range.Max, time.Now().Add(-reportWindow), time.Time{}); err != nil {
 				return err
 			}
 		}
