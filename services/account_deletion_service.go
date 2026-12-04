@@ -41,6 +41,15 @@ func (s *AccountDeletionService) DeleteAccount(userID uuid.UUID) error {
 		}
 
 		if len(childIDs) > 0 {
+			// Berburu Huruf. Checks go before the hunts they point at.
+			for _, m := range []interface{}{
+				&models.BhCheck{}, &models.BhHunt{}, &models.BhHuntQuota{},
+				&models.BhKamus{}, &models.BhLetterStats{}, &models.BhMissingLabel{},
+			} {
+				if err := tx.Where("child_id IN ?", childIDs).Delete(m).Error; err != nil {
+					return fmt.Errorf("delete berburu huruf data: %w", err)
+				}
+			}
 			if err := tx.Where("child_id IN ?", childIDs).Delete(&models.GrowthMeasurement{}).Error; err != nil {
 				return fmt.Errorf("delete growth measurements: %w", err)
 			}

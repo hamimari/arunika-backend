@@ -22,7 +22,8 @@ var ErrPremiumRequired = errors.New("premium subscription required")
 
 // HurufService is the app side of Belajar Huruf: the manifest, published
 // letter content and per-child progress. Access is the existing Akses
-// Premium subscription; one letter (is_free) is open to everyone.
+// Premium subscription; every basic letter is open to every signed-in user
+// (Berburu Huruf, design D8), so the subscription no longer gates letters.
 type HurufService struct {
 	db          *gorm.DB
 	assets      *AssetService
@@ -85,7 +86,6 @@ type Manifest struct {
 type publishedRow struct {
 	ID      uuid.UUID
 	Upper   string
-	IsFree  bool
 	Version int
 	Content models.JSONB
 }
@@ -94,7 +94,7 @@ type publishedRow struct {
 func (s *HurufService) visibleLetters(where string, args ...interface{}) ([]publishedRow, error) {
 	var rows []publishedRow
 	q := s.db.Table("letters AS l").
-		Select("l.id, l.upper, l.is_free, v.version, v.content").
+		Select("l.id, l.upper, v.version, v.content").
 		Joins("JOIN letter_versions v ON v.id = l.published_version_id").
 		Where("l.status = ?", models.LetterStatusPublished).
 		Order("l.sort_order ASC")
@@ -135,7 +135,8 @@ func (s *HurufService) Manifest(userID uuid.UUID) (*Manifest, string, error) {
 		m.Letters[i] = ManifestLetter{
 			ID: r.ID, Upper: r.Upper, Lower: strings.ToLower(r.Upper),
 			Word: c.Kenali.Word, ImageURL: mediaURL(assets, c.Kenali.ImageAssetID, c.Kenali.ImageURL),
-			IsFree: r.IsFree, Locked: !r.IsFree && !premium, Version: r.Version,
+			// is_free/locked stay for 3.0 apps: every letter is free now.
+			IsFree: true, Locked: false, Version: r.Version,
 		}
 	}
 	body, err := json.Marshal(m)
@@ -144,21 +145,6 @@ func (s *HurufService) Manifest(userID uuid.UUID) (*Manifest, string, error) {
 	}
 	sum := sha256.Sum256(body)
 	return m, `"` + hex.EncodeToString(sum[:16]) + `"`, nil
-}
-
-// canAccess reports whether userID may open letter r.
-func (s *HurufService) canAccess(userID uuid.UUID, isFree bool) error {
-	if isFree {
-		return nil
-	}
-	premium, err := s.entitlement.HasActiveSubscription(userID)
-	if err != nil {
-		return err
-	}
-	if !premium {
-		return ErrPremiumRequired
-	}
-	return nil
 }
 
 // Letter returns a visible letter's published content.
@@ -171,9 +157,6 @@ func (s *HurufService) Letter(userID, id uuid.UUID) (*LetterView, error) {
 		return nil, ErrLetterNotFound
 	}
 	r := rows[0]
-	if err := s.canAccess(userID, r.IsFree); err != nil {
-		return nil, err
-	}
 	c, err := parseContent(r.Content)
 	if err != nil {
 		return nil, err
@@ -231,9 +214,6 @@ func (s *HurufService) UpdateProgress(userID, childID, letterID uuid.UUID, u Pro
 	}
 	if len(rows) == 0 {
 		return nil, ErrLetterNotFound
-	}
-	if err := s.canAccess(userID, rows[0].IsFree); err != nil {
-		return nil, err
 	}
 	attempts := 0
 	if u.Attempt {

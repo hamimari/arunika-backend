@@ -276,8 +276,8 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		growth.POST("/measurements/:id/restore", growthHandler.Restore)
 	}
 
-	// Belajar Huruf (app). Access to non-free letters needs Akses Premium,
-	// checked per letter by HurufService (402 PREMIUM_REQUIRED).
+	// Belajar Huruf (app). Every basic letter is free to signed-in users
+	// (Berburu Huruf, design D8).
 	hurufHandler := handlers.NewHurufHandler(reg.HurufService)
 	huruf := r.Group("/learn/huruf")
 	huruf.Use(middlewares.JWTAuthMiddleware(rdb))
@@ -312,6 +312,23 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		angkaChild.POST("/sessions/:id/complete", angkaHandler.CompleteSession)
 		angkaChild.GET("/report", angkaHandler.Report)
 		angkaChild.POST("/tracing/:digit/complete", angkaHandler.CompleteTracing)
+	}
+
+	// Berburu Huruf (app). Quota and Premium gates are enforced by BhService.
+	bhHandler := handlers.NewBhHandler(reg.BhService)
+	r.GET("/bh/pack", middlewares.JWTAuthMiddleware(rdb), bhHandler.Pack)
+	bhChild := r.Group("/children/:childId/bh")
+	bhChild.Use(middlewares.JWTAuthMiddleware(rdb))
+	{
+		bhChild.GET("/quota", bhHandler.Quota)
+		bhChild.POST("/hunts", bhHandler.StartHunt)
+		bhChild.POST("/checks", bhHandler.RecordCheck)
+		bhChild.POST("/checks/server", bhHandler.ServerCheck)
+		bhChild.POST("/checks/:id/report", bhHandler.ReportCheck)
+		bhChild.GET("/kamus", bhHandler.Kamus)
+		bhChild.PUT("/kamus", bhHandler.SyncKamus)
+		bhChild.POST("/kamus/export", bhHandler.ExportKamus)
+		bhChild.GET("/report", bhHandler.ParentReport)
 	}
 
 	// Uploaded media, served by the API only with the local driver (dev and
@@ -407,6 +424,14 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		adminAssets := handlers.NewAdminAssetHandler(reg.AssetService)
 		adminRoles := handlers.NewAdminRoleHandler(reg.AdminRoleService, reg.AuditService)
 		publisher := middlewares.RequireAdminRole(db, models.AdminRolePublisher)
+		// Berburu Huruf word bank and recognition quality. Putting a word
+		// live needs the publisher role (checked in the handler).
+		adminBh := handlers.NewAdminBhHandler(reg.BhAdminService, db)
+		admin.GET("/bh/words", adminBh.List)
+		admin.POST("/bh/words", adminBh.Create)
+		admin.POST("/bh/words/import", adminBh.Import)
+		admin.PUT("/bh/words/:id", adminBh.Update)
+		admin.GET("/bh/quality", adminBh.Quality)
 		admin.GET("/huruf/letters", adminHuruf.List)
 		admin.GET("/huruf/letters/:id/draft", adminHuruf.GetDraft)
 		admin.PUT("/huruf/letters/:id/draft", adminHuruf.SaveDraft)
@@ -416,8 +441,6 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		admin.POST("/huruf/letters/:id/rollback/:version", publisher, adminHuruf.Rollback)
 		admin.POST("/huruf/letters/:id/hide", publisher, adminHuruf.Hide)
 		admin.POST("/huruf/letters/:id/unhide", publisher, adminHuruf.Unhide)
-		admin.POST("/huruf/letters/:id/set-free", publisher, adminHuruf.SetFree)
-		admin.POST("/huruf/letters/:id/unset-free", publisher, adminHuruf.UnsetFree)
 		admin.PUT("/huruf/order", publisher, adminHuruf.Reorder)
 		// Belajar Angka content, with the same editor / publisher split.
 		adminAngka := handlers.NewAdminAngkaHandler(reg.AngkaAdminService)

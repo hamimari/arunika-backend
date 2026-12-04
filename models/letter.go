@@ -18,7 +18,6 @@ type Letter struct {
 	ID                 uuid.UUID  `gorm:"type:uuid;default:uuid_generate_v4();primaryKey" json:"id"`
 	Upper              string     `gorm:"not null"                                        json:"upper"`
 	SortOrder          int        `gorm:"not null"                                        json:"sort_order"`
-	IsFree             bool       `gorm:"not null;default:false"                          json:"is_free"`
 	Status             string     `gorm:"not null;default:draft"                          json:"status"`
 	Draft              JSONB      `gorm:"type:jsonb;not null"                             json:"draft"`
 	DraftRev           int        `gorm:"not null;default:1"                              json:"draft_rev"`

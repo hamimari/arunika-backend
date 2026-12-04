@@ -180,17 +180,13 @@ func TestHuruf_SeededLettersAndRoles(t *testing.T) {
 	require.Equal(t, http.StatusOK, res.Code, string(res.Body))
 	rows := res.JSON()["data"].([]interface{})
 	require.Len(t, rows, 26)
-	free := 0
 	for _, r := range rows {
 		row := r.(map[string]interface{})
 		assert.Equal(t, "draft", row["status"])
 		assert.Equal(t, true, row["has_unpublished_changes"])
-		if row["is_free"] == true {
-			free++
-			assert.Equal(t, "A", row["upper"])
-		}
+		_, hasFree := row["is_free"]
+		assert.False(t, hasFree, "the free-letter setting is gone")
 	}
-	assert.Equal(t, 1, free)
 
 	// A new admin row defaults to publisher, like every pre-existing admin.
 	var role string
@@ -209,7 +205,7 @@ func TestHuruf_EditorCannotPublishAndDemotionIsImmediate(t *testing.T) {
 	d["kenali"].(map[string]interface{})["word"] = "Bola"
 	assert.Equal(t, http.StatusOK, saveDraft(env, editor, id, d, rev).Code)
 	// …but not publish or manage roles.
-	for _, path := range []string{"/publish", "/hide", "/set-free", "/unset-free", "/rollback/1"} {
+	for _, path := range []string{"/publish", "/hide", "/rollback/1"} {
 		res := env.POST("/admin/huruf/letters/"+id+path, editor, nil)
 		assert.Equal(t, http.StatusForbidden, res.Code, path)
 	}
@@ -403,24 +399,21 @@ func draftWord(t *testing.T, env *Env, admin, id string) string {
 	return d["kenali"].(map[string]interface{})["word"].(string)
 }
 
-func TestHuruf_FreeLetterHideAndOrder(t *testing.T) {
+func TestHuruf_AllLettersFreeHideAndOrder(t *testing.T) {
 	env := NewAPIEnv(t)
 	_, admin := adminSession(t, env)
 	user := env.Register(t)
 	a := publishLetter(t, env, admin, "A", "Apel")
 	b := publishLetter(t, env, admin, "B", "Bola")
 
+	// Every basic letter is free; older apps still read is_free/locked.
 	m := manifestLetters(t, env.GET("/learn/huruf/manifest", user.Token))
-	assert.Equal(t, false, m["A"]["locked"])
-	assert.Equal(t, true, m["B"]["locked"])
-
-	require.Equal(t, http.StatusNoContent, env.POST("/admin/huruf/letters/"+b+"/set-free", admin, nil).Code)
-	m = manifestLetters(t, env.GET("/learn/huruf/manifest", user.Token))
-	assert.Equal(t, false, m["A"]["locked"], "several letters can be free at once")
-	assert.Equal(t, false, m["B"]["locked"])
-	var free int64
-	env.DB.Model(&models.Letter{}).Where("is_free").Count(&free)
-	assert.EqualValues(t, 2, free)
+	for _, l := range []string{"A", "B"} {
+		assert.Equal(t, false, m[l]["locked"], l)
+		assert.Equal(t, true, m[l]["is_free"], l)
+	}
+	// The free-letter routes are gone.
+	assert.Equal(t, http.StatusNotFound, env.POST("/admin/huruf/letters/"+b+"/set-free", admin, nil).Code)
 
 	// Hiding keeps progress.
 	child := firstChild(t, env, user)
@@ -450,18 +443,6 @@ func TestHuruf_FreeLetterHideAndOrder(t *testing.T) {
 	require.Equal(t, http.StatusNoContent, env.PUT("/admin/huruf/order", admin, map[string]interface{}{"ids": ids}).Code)
 	letters := env.GET("/learn/huruf/manifest", user.Token).Data()["letters"].([]interface{})
 	assert.Equal(t, "B", letters[0].(map[string]interface{})["upper"])
-
-	// Unsetting B leaves A free; unsetting A too leaves every letter premium.
-	require.Equal(t, http.StatusNoContent, env.POST("/admin/huruf/letters/"+b+"/unset-free", admin, nil).Code)
-	m = manifestLetters(t, env.GET("/learn/huruf/manifest", user.Token))
-	assert.Equal(t, false, m["A"]["locked"])
-	assert.Equal(t, true, m["B"]["locked"])
-	require.Equal(t, http.StatusNoContent, env.POST("/admin/huruf/letters/"+a+"/unset-free", admin, nil).Code)
-	m = manifestLetters(t, env.GET("/learn/huruf/manifest", user.Token))
-	assert.Equal(t, true, m["A"]["locked"])
-	env.DB.Model(&models.Letter{}).Where("is_free").Count(&free)
-	assert.Zero(t, free)
-	assert.Equal(t, http.StatusPaymentRequired, env.GET("/learn/huruf/letters/"+b, user.Token).Code)
 }
 
 func TestHuruf_ExternalMediaURLs(t *testing.T) {
@@ -581,29 +562,19 @@ func TestHuruf_LetterAccess(t *testing.T) {
 	assert.Contains(t, v["dengar"].(map[string]interface{})["word_audio_url"], "/media/huruf/")
 	assert.Len(t, v["tebalkan"].(map[string]interface{})["upper"], 3)
 
-	locked := env.GET("/learn/huruf/letters/"+b, free.Token)
-	assert.Equal(t, http.StatusPaymentRequired, locked.Code)
-	assert.Equal(t, "PREMIUM_REQUIRED", locked.JSON()["code"])
+	// Every basic letter is free, with or without a subscription.
+	assert.Equal(t, http.StatusOK, env.GET("/learn/huruf/letters/"+b, free.Token).Code)
 	assert.Equal(t, http.StatusNotFound, env.GET("/learn/huruf/letters/"+d, free.Token).Code)
 
 	expired := env.Register(t)
 	fixtures.NewSubscription(t, env.DB, parentOf(t, env, expired), fixtures.ExpiringAt(time.Now().Add(-24*time.Hour)))
-	assert.Equal(t, http.StatusPaymentRequired, env.GET("/learn/huruf/letters/"+b, expired.Token).Code)
-
-	packOwner := env.Register(t)
-	fixtures.NewEntitlement(t, env.DB, parentOf(t, env, packOwner), fixtures.NewProduct(t, env.DB))
-	assert.Equal(t, http.StatusPaymentRequired, env.GET("/learn/huruf/letters/"+b, packOwner.Token).Code)
-
-	premium := env.Register(t)
-	fixtures.NewSubscription(t, env.DB, parentOf(t, env, premium))
-	assert.Equal(t, http.StatusOK, env.GET("/learn/huruf/letters/"+b, premium.Token).Code)
+	assert.Equal(t, http.StatusOK, env.GET("/learn/huruf/letters/"+b, expired.Token).Code)
 
 	assert.Equal(t, http.StatusUnauthorized, env.GET("/learn/huruf/manifest", "").Code)
 }
 
-// Every premium-guarded route answers 402 for a non-free letter and lets the
-// free one through.
-func TestHuruf_PremiumGuardOnEveryRoute(t *testing.T) {
+// No Huruf route answers 402 any more: every basic letter is free.
+func TestHuruf_NoPremiumGuard(t *testing.T) {
 	env := NewAPIEnv(t)
 	_, admin := adminSession(t, env)
 	a := publishLetter(t, env, admin, "A", "Apel")
@@ -621,8 +592,8 @@ func TestHuruf_PremiumGuardOnEveryRoute(t *testing.T) {
 		}},
 	}
 	for _, r := range routes {
-		assert.Equal(t, http.StatusPaymentRequired, r.call(b).Code, r.name+" locked")
-		assert.Equal(t, http.StatusOK, r.call(a).Code, r.name+" free")
+		assert.Equal(t, http.StatusOK, r.call(b).Code, r.name+" B")
+		assert.Equal(t, http.StatusOK, r.call(a).Code, r.name+" A")
 	}
 }
 
