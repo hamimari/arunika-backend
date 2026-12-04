@@ -48,6 +48,8 @@ type ServiceRegistry struct {
 	HurufAdminService      *services.HurufAdminService
 	AngkaService           *services.AngkaService
 	AngkaAdminService      *services.AngkaAdminService
+	BhService              *services.BhService
+	BhAdminService         *services.BhAdminService
 	GoogleAuthService      *services.GoogleAuthService
 	LoginMethodsService    *services.LoginMethodsService
 	AuthEventService       *services.AuthEventService
@@ -120,6 +122,8 @@ func NewServiceRegistry(db *gorm.DB, redis *redis.Client) *ServiceRegistry {
 		HurufAdminService:      services.NewHurufAdminService(db, assetSvc, auditSvc),
 		AngkaService:           services.NewAngkaService(db, assetSvc, entitlementSvc),
 		AngkaAdminService:      services.NewAngkaAdminService(db, assetSvc, auditSvc),
+		BhService:              services.NewBhService(db, redis, assetSvc, entitlementSvc, services.VisionClassifierFromEnv()),
+		BhAdminService:         services.NewBhAdminService(db, assetSvc, auditSvc),
 		MediaLocalDir:          mediaDir,
 		MediaUploadsEnabled:    os.Getenv("MEDIA_UPLOADS_ENABLED") == "true",
 		GoogleAuthService: services.NewGoogleAuthService(googleVerifier, identityStore, authSvc,

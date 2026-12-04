@@ -297,8 +297,8 @@ components:
               lower: { type: string }
               word: { type: string }
               image_url: { type: string }
-              is_free: { type: boolean }
-              locked: { type: boolean }
+              is_free: { type: boolean, description: Always true — every basic letter is free (kept for 3.0 apps) }
+              locked: { type: boolean, description: Always false (kept for 3.0 apps) }
               version: { type: integer }
         tracing_thresholds:
           type: object
@@ -334,7 +334,6 @@ components:
         upper: { type: string }
         lower: { type: string }
         sort_order: { type: integer }
-        is_free: { type: boolean }
         status: { type: string, enum: [draft, published, hidden] }
         has_unpublished_changes: { type: boolean }
         version: { type: integer, nullable: true }
@@ -3928,7 +3927,6 @@ paths:
                 properties:
                   data: { $ref: "#/components/schemas/HurufLetter" }
         "401": { $ref: "#/components/responses/Unauthorized" }
-        "402": { $ref: "#/components/responses/PremiumRequired" }
         "404": { $ref: "#/components/responses/HurufNotFound" }
   /children/{childId}/huruf/progress:
     parameters:
@@ -3974,7 +3972,6 @@ paths:
                   data: { $ref: "#/components/schemas/HurufProgress" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
-        "402": { $ref: "#/components/responses/PremiumRequired" }
         "404": { $ref: "#/components/responses/HurufNotFound" }
         "422": { $ref: "#/components/responses/HurufInvalid" }
   /learn/angka/manifest:
@@ -4222,6 +4219,218 @@ paths:
             application/octet-stream:
               schema: { type: string, format: binary }
         "404": { description: No such file }
+  /bh/pack:
+    get:
+      tags: [bh]
+      summary: 'Live word bank for the device (ETag; 304 when unchanged)'
+      operationId: getbh_pack
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "304": { description: Unchanged }
+        "401": { description: Unauthorized }
+  /children/{childId}/bh/quota:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [bh]
+      summary: 'Tier, today''s free hunt and the offline quota token'
+      operationId: getchildren_childid_bh_quota
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "404": { description: Not found }
+  /children/{childId}/bh/hunts:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [bh]
+      summary: 'Start a hunt (402 reason quota or premium)'
+      operationId: postchildren_childid_bh_hunts
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "201": { description: Created }
+        "400": { description: Bad request }
+        "401": { description: Unauthorized }
+        "402": { description: Quota used or Akses Premium required }
+        "404": { description: Not found }
+        "422": { description: Invalid }
+  /children/{childId}/bh/checks:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [bh]
+      summary: 'Record a finished check; counts the free hunt'
+      operationId: postchildren_childid_bh_checks
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "201": { description: Created }
+        "401": { description: Unauthorized }
+        "402": { description: Quota used or Akses Premium required }
+        "404": { description: Not found }
+        "422": { description: Invalid }
+  /children/{childId}/bh/checks/server:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [bh]
+      summary: 'Classify a face-blurred photo among candidate words; the image is never stored'
+      operationId: postchildren_childid_bh_checks_server
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        content:
+          multipart/form-data:
+            schema: { type: object }
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "404": { description: Not found }
+        "422": { description: Invalid }
+        "429": { description: Rate limited }
+  /children/{childId}/bh/checks/{id}/report:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [bh]
+      summary: '"Bukan itu" report'
+      operationId: postchildren_childid_bh_checks_id_report
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "204": { description: Done }
+        "401": { description: Unauthorized }
+        "404": { description: Not found }
+  /children/{childId}/bh/kamus:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [bh]
+      summary: 'Kamus Rumahku metadata (never photos)'
+      operationId: getchildren_childid_bh_kamus
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "404": { description: Not found }
+    put:
+      tags: [bh]
+      summary: 'Merge entries saved offline'
+      operationId: putchildren_childid_bh_kamus
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "404": { description: Not found }
+        "422": { description: Invalid }
+  /children/{childId}/bh/kamus/export:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [bh]
+      summary: 'Premium gate for the Kamus PDF export'
+      operationId: postchildren_childid_bh_kamus_export
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: Done }
+        "401": { description: Unauthorized }
+        "402": { description: Quota used or Akses Premium required }
+        "404": { description: Not found }
+  /children/{childId}/bh/report:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [bh]
+      summary: 'Weekly parent report (?week=YYYY-Www); free tier gets totals only'
+      operationId: getchildren_childid_bh_report
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "404": { description: Not found }
+        "422": { description: Invalid }
+  /admin/bh/words:
+    get:
+      tags: [admin]
+      summary: 'Word bank (?letter=&q=)'
+      operationId: getadmin_bh_words
+      security: [{ adminAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+    post:
+      tags: [admin]
+      summary: 'Create a word (publisher to make it live)'
+      operationId: postadmin_bh_words
+      security: [{ adminAuth: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "201": { description: Created }
+        "401": { description: Unauthorized }
+        "403": { description: Publisher role required }
+        "409": { description: Duplicate word }
+        "422": { description: Invalid }
+  /admin/bh/words/import:
+    post:
+      tags: [admin]
+      summary: 'CSV import (file)'
+      operationId: postadmin_bh_words_import
+      security: [{ adminAuth: [] }]
+      requestBody:
+        content:
+          multipart/form-data:
+            schema: { type: object }
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "422": { description: Invalid }
+  /admin/bh/words/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    put:
+      tags: [admin]
+      summary: 'Update a word (publisher for live words)'
+      operationId: putadmin_bh_words_id
+      security: [{ adminAuth: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "403": { description: Publisher role required }
+        "404": { description: Not found }
+        "409": { description: Duplicate word }
+        "422": { description: Invalid }
+  /admin/bh/quality:
+    get:
+      tags: [admin]
+      summary: 'Recognition quality (?days=7|30|90), counts only'
+      operationId: getadmin_bh_quality
+      security: [{ adminAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
   /admin/huruf/letters:
     get:
       tags: [admin]
@@ -4361,28 +4570,6 @@ paths:
       security: [{ adminAuth: [] }]
       responses:
         "204": { description: Shown }
-        "4XX": { $ref: "#/components/responses/HurufAdminError" }
-  /admin/huruf/letters/{id}/set-free:
-    parameters:
-      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
-    post:
-      tags: [admin]
-      summary: Make this the only free sample letter (publisher role)
-      operationId: postadmin_huruf_letters_id_set-free
-      security: [{ adminAuth: [] }]
-      responses:
-        "204": { description: Set }
-        "4XX": { $ref: "#/components/responses/HurufAdminError" }
-  /admin/huruf/letters/{id}/unset-free:
-    parameters:
-      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
-    post:
-      tags: [admin]
-      summary: Make this letter premium again; no letter is free afterwards if it was the free one (publisher role)
-      operationId: postadmin_huruf_letters_id_unset-free
-      security: [{ adminAuth: [] }]
-      responses:
-        "204": { description: Unset }
         "4XX": { $ref: "#/components/responses/HurufAdminError" }
   /admin/huruf/order:
     put:

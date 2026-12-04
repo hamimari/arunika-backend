@@ -50,6 +50,7 @@ func main() {
 	startPlayPriceCheck(svcRegistry.PlayPriceSyncService)
 	startGrowthPurge(svcRegistry.GrowthService)
 	startAuthEventPrune(svcRegistry.AuthEventService)
+	startBhMastery(svcRegistry.BhService)
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -140,6 +141,27 @@ func startPlayPriceCheck(sync *services.PlayPriceSyncService) {
 				if r.PlaySyncStatus != models.PlaySyncSynced || r.Error != "" {
 					slog.Warn("play price check", "kind", r.Kind, "sku", r.SKU, "status", r.PlaySyncStatus, "error", r.Error)
 				}
+			}
+		}
+	}()
+}
+
+// startBhMastery recomputes Berburu Huruf letter mastery every night at
+// 01:00 Asia/Jakarta, so mastery decays as checks leave the 14-day window.
+func startBhMastery(bh *services.BhService) {
+	wib := time.FixedZone("WIB", 7*3600)
+	go func() {
+		for {
+			now := time.Now().In(wib)
+			next := time.Date(now.Year(), now.Month(), now.Day(), 1, 0, 0, 0, wib)
+			if !next.After(now) {
+				next = next.AddDate(0, 0, 1)
+			}
+			time.Sleep(time.Until(next))
+			if n, err := bh.RecomputeAll(); err != nil {
+				slog.Error("berburu huruf mastery job failed", "error", err)
+			} else {
+				slog.Info("berburu huruf mastery job completed", "letters", n)
 			}
 		}
 	}()

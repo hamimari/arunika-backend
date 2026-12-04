@@ -186,24 +186,6 @@ func (h *AdminHurufHandler) Hide(c *gin.Context) { h.setHidden(c, true) }
 // Unhide handles POST /admin/huruf/letters/:id/unhide.
 func (h *AdminHurufHandler) Unhide(c *gin.Context) { h.setHidden(c, false) }
 
-func (h *AdminHurufHandler) setFree(c *gin.Context, free bool) {
-	adminID, id, ok := h.ids(c)
-	if !ok {
-		return
-	}
-	if err := h.service.SetFree(adminID, id, free); err != nil {
-		adminHurufFail(c, err)
-		return
-	}
-	c.Status(http.StatusNoContent)
-}
-
-// SetFree handles POST /admin/huruf/letters/:id/set-free.
-func (h *AdminHurufHandler) SetFree(c *gin.Context) { h.setFree(c, true) }
-
-// UnsetFree handles POST /admin/huruf/letters/:id/unset-free.
-func (h *AdminHurufHandler) UnsetFree(c *gin.Context) { h.setFree(c, false) }
-
 // Reorder handles PUT /admin/huruf/order ({ids: [...]}).
 func (h *AdminHurufHandler) Reorder(c *gin.Context) {
 	adminID, ok := adminIDFrom(c)

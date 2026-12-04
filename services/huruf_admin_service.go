@@ -42,7 +42,6 @@ type AdminLetterRow struct {
 	Upper                 string    `json:"upper"`
 	Lower                 string    `json:"lower"`
 	SortOrder             int       `json:"sort_order"`
-	IsFree                bool      `json:"is_free"`
 	Status                string    `json:"status"`
 	HasUnpublishedChanges bool      `json:"has_unpublished_changes"`
 	Version               *int      `json:"version"`
@@ -102,7 +101,7 @@ func (s *HurufAdminService) List() ([]AdminLetterRow, error) {
 		d := drafts[i]
 		out[i] = AdminLetterRow{
 			ID: r.ID, Upper: r.Upper, Lower: strings.ToLower(r.Upper),
-			SortOrder: r.SortOrder, IsFree: r.IsFree, Status: r.Status,
+			SortOrder: r.SortOrder, Status: r.Status,
 			HasUnpublishedChanges: unpublished(r),
 			Version:               r.Version,
 			Word:                  d.Kenali.Word,
@@ -157,7 +156,7 @@ func (s *HurufAdminService) draftView(tx *gorm.DB, id uuid.UUID) (*DraftView, er
 	return &DraftView{
 		AdminLetterRow: AdminLetterRow{
 			ID: r.ID, Upper: r.Upper, Lower: strings.ToLower(r.Upper),
-			SortOrder: r.SortOrder, IsFree: r.IsFree, Status: r.Status,
+			SortOrder: r.SortOrder, Status: r.Status,
 			HasUnpublishedChanges: unpublished(r), Version: r.Version,
 			Word: d.Kenali.Word, ImageURL: mediaURL(assets, d.Kenali.ImageAssetID, d.Kenali.ImageURL),
 			AudioCount: audioCount(d), StrokeCount: len(d.Tebalkan.Upper),
@@ -359,28 +358,6 @@ func (s *HurufAdminService) SetHidden(adminID, id uuid.UUID, hidden bool) error 
 		}
 		return s.audit.Record(tx, adminID, action, "letter", id.String(),
 			map[string]string{"status": before}, map[string]string{"status": status})
-	})
-}
-
-// SetFree sets whether a letter opens without Akses Premium. Any number of
-// letters may be free.
-func (s *HurufAdminService) SetFree(adminID, id uuid.UUID, free bool) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
-		l, err := lockLetter(tx, id)
-		if err != nil {
-			return err
-		}
-		if err := tx.Model(l).Updates(map[string]interface{}{
-			"is_free": free, "updated_by": adminID, "updated_at": time.Now(),
-		}).Error; err != nil {
-			return err
-		}
-		action := AuditSetFree
-		if !free {
-			action = AuditUnsetFree
-		}
-		return s.audit.Record(tx, adminID, action, "letter", id.String(),
-			map[string]interface{}{"is_free": l.IsFree}, map[string]interface{}{"is_free": free})
 	})
 }
 
