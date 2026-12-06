@@ -41,6 +41,13 @@ func (s *AccountDeletionService) DeleteAccount(userID uuid.UUID) error {
 		}
 
 		if len(childIDs) > 0 {
+			// Momen Tumbuh, by child. Records take their letter locks with
+			// them (cascade).
+			for _, t := range []string{"momen_reminder_log", "momen_child_settings", "momen_records"} {
+				if err := tx.Exec("DELETE FROM "+t+" WHERE child_id IN ?", childIDs).Error; err != nil {
+					return fmt.Errorf("delete %s: %w", t, err)
+				}
+			}
 			// Berburu Huruf. Checks go before the hunts they point at.
 			for _, m := range []interface{}{
 				&models.BhCheck{}, &models.BhHunt{}, &models.BhHuntQuota{},
@@ -78,6 +85,15 @@ func (s *AccountDeletionService) DeleteAccount(userID uuid.UUID) error {
 		}
 		if err := tx.Where("parent_id = ?", userID).Delete(&models.Children{}).Error; err != nil {
 			return fmt.Errorf("delete children: %w", err)
+		}
+
+		// Momen Tumbuh, by account. Photos live on the family's phones and
+		// Drive; nothing of them is here.
+		for _, t := range []string{"momen_events", "momen_drive_links", "momen_recovery_keys", "momen_family_keys",
+			"momen_letter_locks", "momen_records", "momen_devices"} {
+			if err := tx.Exec("DELETE FROM "+t+" WHERE user_id = ?", userID).Error; err != nil {
+				return fmt.Errorf("delete %s: %w", t, err)
+			}
 		}
 
 		// Personal/behavioral data with no accounting relevance — deleted

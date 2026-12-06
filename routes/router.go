@@ -325,6 +325,41 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 	r.POST("/children/:childId/play-events", middlewares.JWTAuthMiddleware(rdb),
 		middlewares.RateLimitMiddleware(rdb, "play-events", 60, time.Minute), reportHandler.IngestPlayEvents)
 
+	// Momen Tumbuh (app). Records are ciphertext; every call except
+	// /momen/content and device registration names its device in
+	// X-Momen-Device.
+	momenHandler := handlers.NewMomenHandler(reg.MomenDeviceService, reg.MomenRecordService, reg.MomenLetterService,
+		reg.MomenSettingsService, reg.MomenContentService, reg.MomenEventService)
+	momenAuth := middlewares.JWTAuthMiddleware(rdb)
+	momenDev := middlewares.MomenDevice(db, false)
+	momenDevPending := middlewares.MomenDevice(db, true)
+	{
+		r.POST("/momen/devices", momenAuth, momenHandler.RegisterDevice)
+		r.GET("/momen/devices", momenAuth, momenDevPending, momenHandler.ListDevices)
+		r.POST("/momen/devices/:id/approve", momenAuth, momenDev, momenHandler.ApproveDevice)
+		r.POST("/momen/devices/:id/reject", momenAuth, momenDev, momenHandler.RejectDevice)
+		r.DELETE("/momen/devices/:id", momenAuth, momenDevPending, momenHandler.RevokeDevice)
+		r.PUT("/momen/devices/me/drive-account", momenAuth, momenDev, momenHandler.PutDriveAccount)
+		r.GET("/momen/keys", momenAuth, momenDevPending, momenHandler.GetKeys)
+		r.PUT("/momen/keys", momenAuth, momenDevPending, momenHandler.PutKeys)
+		r.GET("/momen/recovery", momenAuth, momenDevPending, momenHandler.GetRecovery)
+		r.PUT("/momen/recovery", momenAuth, momenDev, momenHandler.PutRecovery)
+		r.GET("/momen/records", momenAuth, momenDev, momenHandler.PullRecords)
+		r.PUT("/momen/records/:id", momenAuth, momenDev,
+			middlewares.RateLimitMiddleware(rdb, "momen-put", 600, time.Minute), momenHandler.PutRecord)
+		r.DELETE("/momen/records/:id", momenAuth, momenDev, momenHandler.DeleteRecord)
+		r.PUT("/momen/letters/:id/lock", momenAuth, momenDev, momenHandler.LockLetter)
+		r.GET("/momen/letters/:id/key", momenAuth, momenDev, momenHandler.LetterKey)
+		r.GET("/momen/drive-link", momenAuth, momenDev, momenHandler.GetDriveLink)
+		r.PUT("/momen/drive-link", momenAuth, momenDev, momenHandler.PutDriveLink)
+		r.POST("/momen/heartbeat", momenAuth, momenDevPending, momenHandler.Heartbeat)
+		r.GET("/children/:childId/momen/settings", momenAuth, momenDev, momenHandler.GetSettings)
+		r.PUT("/children/:childId/momen/settings", momenAuth, momenDev, momenHandler.PutSettings)
+		r.GET("/momen/content", momenAuth, momenHandler.Content)
+		r.POST("/momen/events", momenAuth, momenDev,
+			middlewares.RateLimitMiddleware(rdb, "momen-events", 60, time.Minute), momenHandler.PostEvents)
+	}
+
 	// Berburu Huruf (app). Quota and Premium gates are enforced by BhService.
 	bhHandler := handlers.NewBhHandler(reg.BhService)
 	r.GET("/bh/pack", middlewares.JWTAuthMiddleware(rdb), bhHandler.Pack)
@@ -451,6 +486,17 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		admin.PUT("/report/tips/:id", adminReport.UpdateTip)
 		admin.GET("/report/health", adminReport.Health)
 		admin.GET("/users/:id/report-state", adminReport.UserState)
+		// Momen Tumbuh. Publishing needs the publisher role (checked in the handler).
+		adminMomen := handlers.NewAdminMomenHandler(reg.MomenAdminService, db)
+		admin.GET("/momen/content", adminMomen.ListContent)
+		admin.POST("/momen/content", adminMomen.CreateContent)
+		admin.PUT("/momen/content/:id", adminMomen.UpdateContent)
+		admin.POST("/momen/content/:id/publish", adminMomen.PublishContent)
+		admin.POST("/momen/content/:id/deactivate", adminMomen.DeactivateContent)
+		admin.GET("/momen/usage", adminMomen.Usage)
+		admin.GET("/users/:id/momen-state", adminMomen.UserState)
+		admin.POST("/users/:id/momen/resync", adminMomen.Resync)
+		admin.POST("/users/:id/momen/drive-guide", adminMomen.DriveGuide)
 		admin.GET("/huruf/letters", adminHuruf.List)
 		admin.GET("/huruf/letters/:id/draft", adminHuruf.GetDraft)
 		admin.PUT("/huruf/letters/:id/draft", adminHuruf.SaveDraft)

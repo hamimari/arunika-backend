@@ -798,6 +798,59 @@ components:
               pct: { type: integer, nullable: true }
               levels: { type: array, items: { type: integer } }
         tracing_done: { type: array, items: { type: integer } }
+    MomenError:
+      type: object
+      properties:
+        error: { type: string }
+        code: { type: string, description: "DEVICE_NOT_REGISTERED, DEVICE_REVOKED, DEVICE_PENDING, DEVICE_NOT_TRUSTED, DEVICE_EXISTS, VERSION_CONFLICT, RECORD_DELETED, RECORD_TOO_LARGE, LETTER_SEALED, VALIDATION_FAILED, ..." }
+        field: { type: string }
+    MomenDevice:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        author_label: { type: string, enum: [bunda, ayah] }
+        device_kind: { type: string, enum: [phone, tablet] }
+        status: { type: string, enum: [pending, trusted, revoked] }
+        last_sync_at: { type: string, format: date-time, nullable: true }
+        drive_state: { type: string, enum: [none, connected, error] }
+        pending_uploads: { type: integer }
+        last_error: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        public_key: { type: string, format: byte, description: "X25519, base64. Only for trusted callers." }
+        drive_account_ct: { type: string, format: byte, description: "Only for trusted callers." }
+    MomenRecord:
+      type: object
+      description: An encrypted moment or letter. Ciphertext and nonce are absent on a tombstone.
+      properties:
+        id: { type: string, format: uuid }
+        child_id: { type: string, format: uuid }
+        kind: { type: string, enum: [moment, letter] }
+        tag: { type: string, nullable: true, enum: [milestone, bebas, mpasi, tradisi, bulanan, ukur] }
+        source: { type: string }
+        moment_date: { type: string, format: date }
+        ciphertext: { type: string, format: byte }
+        nonce: { type: string, format: byte }
+        key_version: { type: integer }
+        version: { type: integer }
+        change_seq: { type: integer, format: int64 }
+        updated_by_device: { type: string, format: uuid, nullable: true }
+        updated_at: { type: string, format: date-time }
+        deleted: { type: boolean }
+        open_on: { type: string, format: date, description: "Letters only." }
+        writer_label: { type: string, description: "Letters only." }
+    MomenContent:
+      type: object
+      description: One live content item. Idea, event, reminder and theme items add their payload keys.
+      properties:
+        id: { type: integer, format: int64 }
+    MomenContentResponse:
+      type: object
+      properties:
+        ideas: { type: array, items: { $ref: "#/components/schemas/MomenContent" } }
+        events: { type: array, items: { $ref: "#/components/schemas/MomenContent" } }
+        reminders: { type: array, items: { $ref: "#/components/schemas/MomenContent" } }
+        themes: { type: array, items: { $ref: "#/components/schemas/MomenContent" } }
+        etag: { type: string }
     Error:
       type: object
       properties:
@@ -5877,3 +5930,516 @@ paths:
         "200": { description: OK }
         "401": { description: Unauthorized }
         "404": { description: Not found }
+  /momen/devices:
+    post:
+      tags: [momen]
+      summary: 'Register this install as a Momen device'
+      operationId: postmomen_devices
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200": { description: OK }
+        "201": { description: Created }
+        "401": { description: Unauthorized }
+        "409": { description: Conflict }
+        "422": { description: Invalid }
+    get:
+      tags: [momen]
+      summary: 'Devices of the account (own pending device allowed)'
+      operationId: getmomen_devices
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Momen-Device, in: header, required: true, schema: { type: string, format: uuid }, description: Registered Momen device of the caller }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/MomenDevice" } }
+        "401": { description: Unauthorized }
+        "403": { description: Forbidden }
+  /momen/devices/{id}/approve:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [momen]
+      summary: 'Approve a pending device by wrapping the family key for it'
+      operationId: postmomen_devices_id_approve
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Momen-Device, in: header, required: true, schema: { type: string, format: uuid }, description: Registered Momen device of the caller }
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "403": { description: Forbidden }
+        "404": { description: Not found }
+        "422": { description: Invalid }
+  /momen/devices/{id}/reject:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [momen]
+      summary: 'Reject a pending device'
+      operationId: postmomen_devices_id_reject
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Momen-Device, in: header, required: true, schema: { type: string, format: uuid }, description: Registered Momen device of the caller }
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "403": { description: Forbidden }
+        "404": { description: Not found }
+  /momen/devices/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      tags: [momen]
+      summary: 'Remove a device (self, or a trusted device removes another)'
+      operationId: deletemomen_devices_id
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Momen-Device, in: header, required: true, schema: { type: string, format: uuid }, description: Registered Momen device of the caller }
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "403": { description: Forbidden }
+        "404": { description: Not found }
+  /momen/devices/me/drive-account:
+    put:
+      tags: [momen]
+      summary: 'Store the encrypted Google account of this device'
+      operationId: putmomen_devices_me_drive_account
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Momen-Device, in: header, required: true, schema: { type: string, format: uuid }, description: Registered Momen device of the caller }
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "403": { description: Forbidden }
+        "422": { description: Invalid }
+  /momen/keys:
+    get:
+      tags: [momen]
+      summary: 'Wrapped family keys of this device'
+      operationId: getmomen_keys
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Momen-Device, in: header, required: true, schema: { type: string, format: uuid }, description: Registered Momen device of the caller }
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "403": { description: Forbidden }
+    put:
+      tags: [momen]
+      summary: 'Upload wrapped family keys'
+      operationId: putmomen_keys
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Momen-Device, in: header, required: true, schema: { type: string, format: uuid }, description: Registered Momen device of the caller }
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "403": { description: Forbidden }
+        "404": { description: Not found }
+        "422": { description: Invalid }
+  /momen/recovery:
+    get:
+      tags: [momen]
+      summary: 'Recovery-wrapped family key'
+      operationId: getmomen_recovery
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Momen-Device, in: header, required: true, schema: { type: string, format: uuid }, description: Registered Momen device of the caller }
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "403": { description: Forbidden }
+        "404": { description: Not found }
+    put:
+      tags: [momen]
+      summary: 'Store the recovery-wrapped family key'
+      operationId: putmomen_recovery
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Momen-Device, in: header, required: true, schema: { type: string, format: uuid }, description: Registered Momen device of the caller }
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "403": { description: Forbidden }
+        "422": { description: Invalid }
+  /momen/records:
+    get:
+      tags: [momen]
+      summary: 'Pull encrypted records after a change_seq cursor'
+      operationId: getmomen_records
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Momen-Device, in: header, required: true, schema: { type: string, format: uuid }, description: Registered Momen device of the caller }
+        - { name: since, in: query, schema: { type: integer, format: int64 } }
+        - { name: limit, in: query, schema: { type: integer, maximum: 1000 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      records: { type: array, items: { $ref: "#/components/schemas/MomenRecord" } }
+                      next_cursor: { type: integer, format: int64 }
+                      has_more: { type: boolean }
+                      full_resync: { type: boolean }
+        "400": { description: Bad request }
+        "401": { description: Unauthorized }
+        "403": { description: Forbidden }
+  /momen/records/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [momen]
+      summary: 'Create or update an encrypted record (optimistic base_version)'
+      operationId: putmomen_records_id
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Momen-Device, in: header, required: true, schema: { type: string, format: uuid }, description: Registered Momen device of the caller }
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "403": { description: Forbidden }
+        "404": { description: Not found }
+        "409":
+          description: VERSION_CONFLICT with the server copy in `server`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MomenError" }
+        "410": { description: Gone }
+        "413": { description: Payload too large }
+        "422": { description: Invalid }
+        "429": { description: Too many requests }
+    delete:
+      tags: [momen]
+      summary: 'Delete a record (tombstone)'
+      operationId: deletemomen_records_id
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Momen-Device, in: header, required: true, schema: { type: string, format: uuid }, description: Registered Momen device of the caller }
+        - { name: base_version, in: query, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: OK }
+        "400": { description: Bad request }
+        "401": { description: Unauthorized }
+        "403": { description: Forbidden }
+        "404": { description: Not found }
+        "409":
+          description: VERSION_CONFLICT with the server copy in `server`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MomenError" }
+  /momen/letters/{id}/lock:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [momen]
+      summary: 'Set the open date and wrapped letter key'
+      operationId: putmomen_letters_id_lock
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Momen-Device, in: header, required: true, schema: { type: string, format: uuid }, description: Registered Momen device of the caller }
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "403": { description: Forbidden }
+        "404": { description: Not found }
+        "422": { description: Invalid }
+  /momen/letters/{id}/key:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [momen]
+      summary: 'Wrapped letter key (writer any time, others from the open date)'
+      operationId: getmomen_letters_id_key
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Momen-Device, in: header, required: true, schema: { type: string, format: uuid }, description: Registered Momen device of the caller }
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "403": { description: Forbidden }
+        "404": { description: Not found }
+        "423": { description: Locked }
+  /momen/drive-link:
+    get:
+      tags: [momen]
+      summary: 'Drive folder link (data is null when none)'
+      operationId: getmomen_drive_link
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Momen-Device, in: header, required: true, schema: { type: string, format: uuid }, description: Registered Momen device of the caller }
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "403": { description: Forbidden }
+    put:
+      tags: [momen]
+      summary: 'Set the Drive folder link'
+      operationId: putmomen_drive_link
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Momen-Device, in: header, required: true, schema: { type: string, format: uuid }, description: Registered Momen device of the caller }
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "403": { description: Forbidden }
+        "422": { description: Invalid }
+  /momen/heartbeat:
+    post:
+      tags: [momen]
+      summary: 'Device sync heartbeat; returns resync_requested'
+      operationId: postmomen_heartbeat
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Momen-Device, in: header, required: true, schema: { type: string, format: uuid }, description: Registered Momen device of the caller }
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "403": { description: Forbidden }
+        "422": { description: Invalid }
+  /children/{childId}/momen/settings:
+    parameters:
+      - { name: childId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [momen]
+      summary: 'Momen settings of a child'
+      operationId: getchildren_childid_momen_settings
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Momen-Device, in: header, required: true, schema: { type: string, format: uuid }, description: Registered Momen device of the caller }
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "403": { description: Forbidden }
+        "404": { description: Not found }
+    put:
+      tags: [momen]
+      summary: 'Change Momen settings of a child'
+      operationId: putchildren_childid_momen_settings
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Momen-Device, in: header, required: true, schema: { type: string, format: uuid }, description: Registered Momen device of the caller }
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "403": { description: Forbidden }
+        "404": { description: Not found }
+        "422": { description: Invalid }
+  /momen/content:
+    get:
+      tags: [momen]
+      summary: 'Live Momen content with ETag (If-None-Match gives 304)'
+      operationId: getmomen_content
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: If-None-Match, in: header, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/MomenContentResponse" }
+        "304": { description: Not modified }
+        "401": { description: Unauthorized }
+  /momen/events:
+    post:
+      tags: [momen]
+      summary: 'Usage events (enum names and props only)'
+      operationId: postmomen_events
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Momen-Device, in: header, required: true, schema: { type: string, format: uuid }, description: Registered Momen device of the caller }
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200": { description: OK }
+        "400": { description: Bad request }
+        "401": { description: Unauthorized }
+        "403": { description: Forbidden }
+        "429": { description: Too many requests }
+  /admin/momen/content:
+    get:
+      tags: [admin]
+      summary: 'Momen content items (?type=&status=&q=) with counts per type'
+      operationId: getadmin_momen_content
+      security: [{ adminAuth: [] }]
+      parameters:
+        - { name: type, in: query, schema: { type: string, enum: [idea, event, reminder, theme] } }
+        - { name: status, in: query, schema: { type: string, enum: [draft, live, inactive] } }
+        - { name: q, in: query, schema: { type: string } }
+      responses:
+        "200": { description: OK }
+        "400": { description: Bad request }
+        "401": { description: Unauthorized }
+    post:
+      tags: [admin]
+      summary: 'Create a draft content item'
+      operationId: postadmin_momen_content
+      security: [{ adminAuth: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "201": { description: Created }
+        "400": { description: Bad request }
+        "401": { description: Unauthorized }
+        "422": { description: Invalid }
+  /admin/momen/content/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    put:
+      tags: [admin]
+      summary: 'Update a content item (a live item edited by an editor becomes a draft)'
+      operationId: putadmin_momen_content_id
+      security: [{ adminAuth: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200": { description: OK }
+        "400": { description: Bad request }
+        "401": { description: Unauthorized }
+        "404": { description: Not found }
+        "422": { description: Invalid }
+  /admin/momen/content/{id}/publish:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      tags: [admin]
+      summary: 'Publish an item (publisher only)'
+      operationId: postadmin_momen_content_id_publish
+      security: [{ adminAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "403": { description: Forbidden }
+        "404": { description: Not found }
+        "422": { description: Invalid }
+  /admin/momen/content/{id}/deactivate:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      tags: [admin]
+      summary: 'Deactivate an item (publisher only)'
+      operationId: postadmin_momen_content_id_deactivate
+      security: [{ adminAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "403": { description: Forbidden }
+        "404": { description: Not found }
+  /admin/momen/usage:
+    get:
+      tags: [admin]
+      summary: 'Momen usage counts (?days=30|7), counts only'
+      operationId: getadmin_momen_usage
+      security: [{ adminAuth: [] }]
+      parameters:
+        - { name: days, in: query, schema: { type: integer, enum: [7, 30] } }
+      responses:
+        "200": { description: OK }
+        "400": { description: Bad request }
+        "401": { description: Unauthorized }
+  /admin/users/{id}/momen-state:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [admin]
+      summary: 'Momen counts and statuses of an account, no names'
+      operationId: getadmin_users_id_momen_state
+      security: [{ adminAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "404": { description: Not found }
+  /admin/users/{id}/momen/resync:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [admin]
+      summary: 'Flag a device for a full re-sync'
+      operationId: postadmin_users_id_momen_resync
+      security: [{ adminAuth: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200": { description: OK }
+        "400": { description: Bad request }
+        "401": { description: Unauthorized }
+        "404": { description: Not found }
+  /admin/users/{id}/momen/drive-guide:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [admin]
+      summary: 'Push the Drive setup guide (once per 24 h)'
+      operationId: postadmin_users_id_momen_drive_guide
+      security: [{ adminAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { description: Unauthorized }
+        "404": { description: Not found }
+        "409": { description: Conflict }

@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"arunika_backend/middlewares"
+	"arunika_backend/models"
 	"errors"
 
 	"github.com/gin-gonic/gin"
@@ -34,4 +36,11 @@ func optionalUserID(c *gin.Context) *uuid.UUID {
 		return nil
 	}
 	return &id
+}
+
+// momenDeviceFrom returns the device the MomenDevice middleware loaded.
+func momenDeviceFrom(c *gin.Context) *models.MomenDevice {
+	v, _ := c.Get(middlewares.MomenDeviceKey)
+	d, _ := v.(*models.MomenDevice)
+	return d
 }
