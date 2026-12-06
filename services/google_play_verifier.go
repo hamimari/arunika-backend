@@ -347,7 +347,7 @@ func (v *GooglePlayVerifier) ReportExternalTransaction(ctx context.Context, exte
 // VerifyProductPurchase verifies a one-time ("content") package purchase.
 func (v *GooglePlayVerifier) VerifyProductPurchase(ctx context.Context, productID, purchaseToken string) (*PlayProductPurchase, error) {
 	path := fmt.Sprintf("/androidpublisher/v3/applications/%s/purchases/products/%s/tokens/%s",
-		androidPackageName(), productID, purchaseToken)
+		androidPackageName(), url.PathEscape(productID), url.PathEscape(purchaseToken))
 	var out PlayProductPurchase
 	if err := v.get(ctx, path, &out); err != nil {
 		return nil, err
@@ -411,14 +411,14 @@ func (v *GooglePlayVerifier) CreateCartProduct(ctx context.Context, sku string, 
 // Google refunding it automatically after 3 days.
 func (v *GooglePlayVerifier) ConsumeProductPurchase(ctx context.Context, productID, purchaseToken string) error {
 	path := fmt.Sprintf("/androidpublisher/v3/applications/%s/purchases/products/%s/tokens/%s:consume",
-		androidPackageName(), productID, purchaseToken)
+		androidPackageName(), url.PathEscape(productID), url.PathEscape(purchaseToken))
 	return v.post(ctx, path, struct{}{})
 }
 
 // VerifySubscriptionPurchase verifies an auto-renewing subscription purchase.
 func (v *GooglePlayVerifier) VerifySubscriptionPurchase(ctx context.Context, subscriptionID, purchaseToken string) (*PlaySubscriptionPurchase, error) {
 	path := fmt.Sprintf("/androidpublisher/v3/applications/%s/purchases/subscriptions/%s/tokens/%s",
-		androidPackageName(), subscriptionID, purchaseToken)
+		androidPackageName(), url.PathEscape(subscriptionID), url.PathEscape(purchaseToken))
 	var out PlaySubscriptionPurchase
 	if err := v.get(ctx, path, &out); err != nil {
 		return nil, err

@@ -219,6 +219,10 @@ func (h *CartHandler) VerifyOrder(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid input"})
 		return
 	}
+	if !services.ValidPurchaseToken(req.PurchaseToken) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid purchase token"})
+		return
+	}
 	order, err := h.payments.VerifyPlayPurchase(c.Request.Context(), orderID, userID, req.PurchaseToken)
 	switch {
 	case err == nil:

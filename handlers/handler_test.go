@@ -1437,3 +1437,19 @@ func TestUserResponse_ExposesVerificationState_AndNeverThePasswordHash(t *testin
 		})
 	}
 }
+
+func TestUserHandler_UpdateUser_IDMismatchForbidden(t *testing.T) {
+	gormDB, _ := setupHandlerDB(t)
+	h := NewUserHandler(services.NewUserService(gormDB), nil, nil)
+
+	body := `{"id":"` + uuid.NewString() + `","name":"x","email_address":"a@b.co","child":[{"name":"k","gender":"male","birth_date":"2020-01-01T00:00:00Z"}]}`
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodPut, "/user", strings.NewReader(body))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Set("userID", uuid.NewString())
+
+	h.UpdateUser(c)
+
+	assert.Equal(t, http.StatusForbidden, w.Code)
+}

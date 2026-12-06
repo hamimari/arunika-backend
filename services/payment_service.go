@@ -4,6 +4,7 @@ import (
 	"arunika_backend/models"
 	"context"
 	"crypto/sha512"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +22,9 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+// midtransHTTPClient bounds Midtrans calls so a slow upstream cannot hang requests.
+var midtransHTTPClient = &http.Client{Timeout: 10 * time.Second}
 
 type PaymentService struct {
 	db                 *gorm.DB
@@ -151,7 +156,7 @@ func (s *PaymentService) createOrderAndSnapTransaction(user *models.Parent, amou
 	req.Header.Set("Accept", "application/json")
 	req.SetBasicAuth(serverKey, "")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := midtransHTTPClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("midtrans request: %w", err)
 	}
@@ -184,7 +189,7 @@ func ValidateWebhookSignature(orderID, statusCode, grossAmount, signatureKey str
 	h := sha512.New()
 	h.Write([]byte(raw))
 	expected := hex.EncodeToString(h.Sum(nil))
-	return expected == signatureKey
+	return subtle.ConstantTimeCompare([]byte(expected), []byte(signatureKey)) == 1
 }
 
 type WebhookNotification struct {
@@ -340,7 +345,7 @@ func (s *PaymentService) SyncOrderStatus(order *models.Order) *models.Order {
 	req.Header.Set("Accept", "application/json")
 	req.SetBasicAuth(serverKey, "")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := midtransHTTPClient.Do(req)
 	if err != nil {
 		slog.Warn("SyncOrderStatus: midtrans status request failed", "order_id", order.ID, "error", err)
 		return order
@@ -527,7 +532,7 @@ func (s *PaymentService) ReconcileVoidedPurchases(ctx context.Context, since tim
 	for _, v := range voided {
 		did, err := s.reconcileVoidedPurchase(v)
 		if err != nil {
-			slog.Error("ReconcileVoidedPurchases: failed to reconcile", "purchase_token", v.PurchaseToken, "error", err)
+			slog.Error("ReconcileVoidedPurchases: failed to reconcile", "purchase_token", maskToken(v.PurchaseToken), "error", err)
 			continue
 		}
 		if did {
@@ -579,6 +584,16 @@ var ErrPlayPurchaseTokenReused = fmt.Errorf("purchase token already used for ano
 
 // ErrPlayPurchaseNotValid is returned when Google Play reports the purchase
 // as not (or no longer) purchased/active.
+// ErrInvalidPurchaseToken is returned when a purchase token is malformed.
+var ErrInvalidPurchaseToken = fmt.Errorf("invalid purchase token")
+
+var purchaseTokenRe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+// ValidPurchaseToken reports whether a Play purchase token has a sane shape.
+func ValidPurchaseToken(token string) bool {
+	return len(token) <= 4096 && purchaseTokenRe.MatchString(token)
+}
+
 var ErrPlayPurchaseNotValid = fmt.Errorf("purchase is not valid")
 
 // VerifyPlayPurchase verifies a Google Play Billing purchase for orderID
@@ -587,6 +602,9 @@ var ErrPlayPurchaseNotValid = fmt.Errorf("purchase is not valid")
 // idempotent: replaying the same purchase token against the same order that
 // is already PAID simply returns the order unchanged.
 func (s *PaymentService) VerifyPlayPurchase(ctx context.Context, orderID, userID uuid.UUID, purchaseToken string) (*models.Order, error) {
+	if !ValidPurchaseToken(purchaseToken) {
+		return nil, ErrInvalidPurchaseToken
+	}
 	// Record the token immediately, as its own statement outside the
 	// transaction below — so it survives even if verification against
 	// Google fails or a later step (entitlement grant) errors and rolls
@@ -1059,4 +1077,12 @@ func (s *PaymentService) ReportExternalTransaction(ctx context.Context, orderID,
 	}
 
 	return order, nil
+}
+
+// maskToken returns a log-safe form of a secret token (first 6 chars + ellipsis).
+func maskToken(t string) string {
+	if len(t) <= 6 {
+		return "…"
+	}
+	return t[:6] + "…"
 }

@@ -2,6 +2,7 @@ package services
 
 import (
 	"arunika_backend/models"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -113,6 +114,10 @@ func (s *UserService) buildSubscriptionDetail(sub *models.UserSubscription) *Sub
 	return detail
 }
 
+// ErrEmailTaken is returned when a profile update would move an account onto
+// an address another account already uses (case-insensitive).
+var ErrEmailTaken = errors.New("email address already taken")
+
 func (s *UserService) UpdateUser(req *models.Parent) (*models.Parent, error) {
 	return s.updateUserTx(req)
 }
@@ -140,6 +145,13 @@ func (s *UserService) updateUserTx(req *models.Parent) (*models.Parent, error) {
 		parent.City = req.City
 		parent.Address = req.Address
 		if emailChanged {
+			taken, err := models.EmailTaken(tx, req.EmailAddress)
+			if err != nil {
+				return err
+			}
+			if taken {
+				return ErrEmailTaken
+			}
 			parent.EmailVerified = false
 			parent.EmailVerifiedAt = nil
 			if err := tx.Model(&models.UserIdentity{}).

@@ -351,6 +351,10 @@ func (h *PaymentHandler) VerifyPlayPurchase(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid input"})
 		return
 	}
+	if !services.ValidPurchaseToken(req.PurchaseToken) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid purchase token"})
+		return
+	}
 	var orderID uuid.UUID
 	if req.OrderID != "" {
 		orderID, err = uuid.Parse(req.OrderID)

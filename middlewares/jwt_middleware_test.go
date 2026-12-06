@@ -167,3 +167,26 @@ func TestJWTMiddleware_MissingSecret(t *testing.T) {
 
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
 }
+
+func TestJWTMiddleware_RejectsAdminRoleToken(t *testing.T) {
+	os.Setenv("JWT_SECRET", testSecret)
+	defer os.Unsetenv("JWT_SECRET")
+
+	rdb, _ := newRedisClient(t)
+	claims := jwt.MapClaims{
+		"sub": "admin-1", "email": "a@example.com", "role": "admin",
+		"jti": uuid.NewString(), "exp": time.Now().Add(time.Hour).Unix(),
+	}
+	signed, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(testSecret))
+	require.NoError(t, err)
+
+	w := httptest.NewRecorder()
+	_, engine := gin.CreateTestContext(w)
+	engine.Use(JWTAuthMiddleware(rdb))
+	engine.GET("/", func(c *gin.Context) { c.Status(http.StatusOK) })
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("Authorization", "Bearer "+signed)
+	engine.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusForbidden, w.Code)
+}

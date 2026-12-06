@@ -13,7 +13,7 @@ import (
 )
 
 type UpdateUserRequest struct {
-	ID   uuid.UUID `json:"id" binding:"required"`
+	ID   uuid.UUID `json:"id"`
 	Name string    `json:"name" binding:"required"`
 	// Optional, matching sign-up: accounts created without them must still
 	// be able to edit their profile.
@@ -214,9 +214,20 @@ func (h *UserHandler) UpdateUser(c *gin.Context) {
 		return
 	}
 
+	// The account to update always comes from the token, never the body.
+	userID, err := requireUserID(c)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	if req.ID != uuid.Nil && req.ID != userID {
+		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		return
+	}
+
 	parent := &models.Parent{
 		BaseModel: models.BaseModel{
-			ID:        req.ID,
+			ID:        userID,
 			UpdatedAt: time.Now(),
 		},
 		Name:         req.Name,
@@ -246,11 +257,15 @@ func (h *UserHandler) UpdateUser(c *gin.Context) {
 
 	updated, err := h.service.UpdateUser(parent)
 	if err != nil {
-		status := http.StatusInternalServerError
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			status = http.StatusNotFound
+		switch {
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+		case errors.Is(err, services.ErrEmailTaken):
+			c.JSON(http.StatusConflict, gin.H{"error": "email address already taken"})
+		default:
+			slog.Error("UpdateUser: failed", "user_id", userID, "error", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to update user"})
 		}
-		c.JSON(status, gin.H{"error": err.Error()})
 		return
 	}
 

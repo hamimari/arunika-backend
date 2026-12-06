@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -888,4 +890,14 @@ func TestPaymentService_ReportExternalTransaction_GoogleApiError(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestValidPurchaseToken(t *testing.T) {
+	assert.True(t, ValidPurchaseToken("abc.DEF_123-xyz"))
+	assert.False(t, ValidPurchaseToken(""))
+	assert.False(t, ValidPurchaseToken("abc/../../x"))
+	assert.False(t, ValidPurchaseToken("abc?x=1"))
+	assert.False(t, ValidPurchaseToken("abc:consume"))
+	assert.False(t, ValidPurchaseToken(strings.Repeat("a", 4097)))
+	assert.True(t, ValidPurchaseToken(strings.Repeat("a", 4096)))
 }

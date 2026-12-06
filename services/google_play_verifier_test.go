@@ -127,3 +127,17 @@ func TestGooglePlayVerifier_ReportExternalTransaction_ErrorStatus(t *testing.T) 
 	err := v.ReportExternalTransaction(context.Background(), "order-123", CreateExternalTransactionRequest{})
 	assert.Error(t, err)
 }
+
+func TestGooglePlayVerifier_EscapesPathSegments(t *testing.T) {
+	var gotPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.EscapedPath()
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer server.Close()
+
+	v := newTestVerifier(t, server.URL)
+	_, _ = v.VerifyProductPurchase(context.Background(), "prod", "a/../b?x=1")
+	assert.Contains(t, gotPath, "/tokens/a%2F..%2Fb%3Fx=1")
+}
