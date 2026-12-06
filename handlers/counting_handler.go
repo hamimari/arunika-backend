@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"arunika_backend/services"
+	"errors"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"net/http"
@@ -47,6 +48,10 @@ func (h *CountingHandler) SaveProgress(c *gin.Context) {
 	}
 
 	progress, err := h.service.SaveProgress(userID, req)
+	if errors.Is(err, services.ErrChildNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "child not found"})
+		return
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to save counting progress"})
 		return

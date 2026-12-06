@@ -45,6 +45,17 @@ func (s *CountingService) SaveProgress(userID uuid.UUID, req SaveCountingProgres
 		IsCorrect:  req.IsCorrect,
 	}
 
+	// The child must belong to the caller (404 otherwise, same as growth/huruf).
+	var owned int64
+	if err := s.db.Model(&models.Children{}).
+		Where("id = ? AND parent_id = ? AND is_deleted = false", req.ChildID, userID).
+		Count(&owned).Error; err != nil {
+		return nil, err
+	}
+	if owned == 0 {
+		return nil, ErrChildNotFound
+	}
+
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&progress).Error; err != nil {
 			return fmt.Errorf("create counting progress: %w", err)
