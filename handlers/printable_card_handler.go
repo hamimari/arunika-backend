@@ -11,6 +11,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -45,7 +46,8 @@ func (h *PrintableCardHandler) GetPrintablePDF(c *gin.Context) {
 
 	allCards, err := models.FindAllCards(h.db, categoryID, "")
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		slog.Error("GetPrintablePDF: load cards failed", "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 		return
 	}
 	if len(allCards) == 0 {
@@ -58,7 +60,8 @@ func (h *PrintableCardHandler) GetPrintablePDF(c *gin.Context) {
 	for _, card := range allCards {
 		product, err := h.productService.ResolveByArCardID(card.ID)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			slog.Error("GetPrintablePDF: resolve product failed", "error", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 			return
 		}
 		if product == nil {
@@ -70,7 +73,8 @@ func (h *PrintableCardHandler) GetPrintablePDF(c *gin.Context) {
 		}
 		hasAccess, err := h.entitlementService.HasAccess(*userID, product.ID)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			slog.Error("GetPrintablePDF: access check failed", "error", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 			return
 		}
 		if hasAccess {

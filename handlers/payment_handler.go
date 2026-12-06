@@ -379,7 +379,7 @@ func (h *PaymentHandler) VerifyPlayPurchase(c *gin.Context) {
 		case errors.Is(err, services.ErrPlayBillingNotConfigured):
 			c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
 		default:
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			c.JSON(http.StatusBadRequest, gin.H{"error": "purchase verification failed"})
 		}
 		return
 	}
@@ -402,7 +402,8 @@ type pubSubPushEnvelope struct {
 func (h *PaymentHandler) PlayRTDN(c *gin.Context) {
 	var envelope pubSubPushEnvelope
 	if err := c.ShouldBindJSON(&envelope); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		slog.Warn("PlayRTDN: invalid envelope", "error", err)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid input"})
 		return
 	}
 	raw, err := base64.StdEncoding.DecodeString(envelope.Message.Data)
@@ -458,7 +459,8 @@ func (h *PaymentHandler) ReportExternalTransaction(c *gin.Context) {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
 			return
 		}
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		slog.Error("ReportExternalTransaction: failed", "order_id", orderID, "error", err)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "failed to report transaction"})
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"data": order})
@@ -468,13 +470,15 @@ func (h *PaymentHandler) ReportExternalTransaction(c *gin.Context) {
 func (h *PaymentHandler) Webhook(c *gin.Context) {
 	var notif services.WebhookNotification
 	if err := c.ShouldBindJSON(&notif); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		slog.Warn("Webhook: invalid payload", "error", err)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid input"})
 		return
 	}
 
 	userID, err := h.paymentService.HandleWebhook(notif)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		slog.Error("Webhook: handling failed", "order_id", notif.OrderID, "error", err)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid notification"})
 		return
 	}
 
