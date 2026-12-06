@@ -3,6 +3,7 @@ package security_test
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
@@ -365,4 +366,87 @@ func TestVertical_AdminToken_DoesNotOpenUserRoutesAsAnotherIdentity(t *testing.T
 	assert.NotEqual(t, http.StatusOK, res.Code,
 		"an admin session must not double as access to a user's private profile")
 	assert.NotContains(t, string(res.Body), fmt.Sprint(victim.Email))
+}
+
+// ── Momen Tumbuh ─────────────────────────────────────────────────────────────
+
+func isMomenRoute(path string) bool {
+	return strings.HasPrefix(path, "/momen/") || strings.HasSuffix(path, "/momen/settings")
+}
+
+func (e *Env) withDevice(method, path, token, device string) *Response {
+	e.T.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader("{}"))
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if device != "" {
+		req.Header.Set("X-Momen-Device", device)
+	}
+	w := httptest.NewRecorder()
+	e.Router.ServeHTTP(w, req)
+	return &Response{t: e.T, Code: w.Code, Body: w.Body.Bytes()}
+}
+
+func TestMomen_EveryRouteNeedsAJWT_AndAnOwnDevice(t *testing.T) {
+	t.Parallel()
+	env := NewEnv(t)
+	attacker, victim := env.Register(t), env.Register(t)
+
+	// The victim's registered device.
+	deviceID := uuid.NewString()
+	require.NoError(t, env.DB.Exec(`INSERT INTO momen_devices (id, user_id, author_label, device_kind, public_key, status)
+		VALUES (?, ?, 'bunda', 'phone', ?, 'trusted')`, deviceID, victim.ID, make([]byte, 32)).Error)
+
+	// Routes that do not name a device: registration and the shared content.
+	noDevice := map[string]bool{"POST /momen/devices": true, "GET /momen/content": true}
+
+	checked := 0
+	for _, route := range env.Router.Routes() {
+		if !isMomenRoute(route.Path) {
+			continue
+		}
+		checked++
+		path := routeParam.ReplaceAllString(route.Path, uuid.NewString())
+		name := route.Method + " " + route.Path
+
+		anonymous := env.withDevice(route.Method, path, "", deviceID)
+		assert.Equal(t, http.StatusUnauthorized, anonymous.Code, "%s without a token", name)
+		if noDevice[name] {
+			continue
+		}
+		foreign := env.withDevice(route.Method, path, attacker.Token, deviceID)
+		assert.Equal(t, http.StatusForbidden, foreign.Code, "%s with another user's device id: %s", name, string(foreign.Body))
+		assert.Contains(t, string(foreign.Body), "DEVICE_NOT_REGISTERED", name)
+		none := env.withDevice(route.Method, path, attacker.Token, "")
+		assert.Equal(t, http.StatusForbidden, none.Code, "%s without the device header", name)
+	}
+	require.GreaterOrEqual(t, checked, 20, "found suspiciously few Momen routes")
+}
+
+func TestMomen_RecordsAndKeysOfAnotherAccountStayPrivate(t *testing.T) {
+	t.Parallel()
+	env := NewEnv(t)
+	attacker, victim := env.Register(t), env.Register(t)
+	victimChild := env.ChildID(t, victim)
+	attackerDevice := uuid.NewString()
+	victimDevice := uuid.NewString()
+	for _, row := range []struct{ id, user string }{{attackerDevice, attacker.ID.String()}, {victimDevice, victim.ID.String()}} {
+		require.NoError(t, env.DB.Exec(`INSERT INTO momen_devices (id, user_id, author_label, device_kind, public_key, status)
+			VALUES (?, ?, 'bunda', 'phone', ?, 'trusted')`, row.id, row.user, make([]byte, 32)).Error)
+		require.NoError(t, env.DB.Exec(`INSERT INTO momen_family_keys (user_id, key_version, device_id, wrapped_key)
+			VALUES (?, 1, ?, ?)`, row.user, row.id, make([]byte, 105)).Error)
+	}
+	record := uuid.NewString()
+	require.NoError(t, env.DB.Exec(`INSERT INTO momen_records (id, user_id, child_id, kind, tag, moment_date, ciphertext, nonce, key_version)
+		VALUES (?, ?, ?, 'moment', 'bebas', '2026-01-01', ?, ?, 1)`, record, victim.ID, victimChild, []byte("secret"), make([]byte, 24)).Error)
+
+	pull := env.withDevice(http.MethodGet, "/momen/records?since=0", attacker.Token, attackerDevice)
+	require.Equal(t, http.StatusOK, pull.Code)
+	assert.NotContains(t, string(pull.Body), record)
+	keys := env.withDevice(http.MethodGet, "/momen/keys", attacker.Token, attackerDevice)
+	assert.Equal(t, 1, strings.Count(string(keys.Body), "wrapped_key"), "only its own key")
+	assert.Equal(t, http.StatusNotFound, env.withDevice(http.MethodDelete, "/momen/records/"+record+"?base_version=1", attacker.Token, attackerDevice).Code)
+	assert.Equal(t, http.StatusNotFound, env.withDevice(http.MethodGet, "/children/"+victimChild.String()+"/momen/settings", attacker.Token, attackerDevice).Code)
 }
