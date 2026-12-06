@@ -52,6 +52,7 @@ func main() {
 	startAuthEventPrune(svcRegistry.AuthEventService)
 	startBhMastery(svcRegistry.BhService)
 	startReportJobs(svcRegistry.ReportService)
+	startMomenJobs(svcRegistry)
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -188,6 +189,40 @@ func startReportJobs(rs *services.ReportService) {
 				slog.Error("play event purge failed", "error", err)
 			} else if n > 0 {
 				slog.Info("play events purged", "count", n)
+			}
+			time.Sleep(24 * time.Hour)
+		}
+	}()
+}
+
+// startMomenJobs runs the Momen reminders every 15 minutes and, once at
+// startup and then daily, purges old tombstones, usage events and reminder log.
+func startMomenJobs(reg *registry.ServiceRegistry) {
+	go func() {
+		for range time.Tick(15 * time.Minute) {
+			sent, skipped, failed, err := reg.MomenReminderJob.RunOnce(time.Now())
+			if err != nil {
+				slog.Error("momen reminder job failed", "error", err)
+			}
+			if sent+failed > 0 {
+				slog.Info("momen reminders", "sent", sent, "skipped", skipped, "failed", failed)
+			}
+		}
+	}()
+	go func() {
+		for {
+			if n, err := reg.MomenRecordService.PurgeTombstones(time.Now()); err != nil {
+				slog.Error("momen tombstone purge failed", "error", err)
+			} else if n > 0 {
+				slog.Info("momen tombstones purged", "count", n)
+			}
+			for _, q := range []string{
+				"DELETE FROM momen_events WHERE at < now() - interval '400 days'",
+				"DELETE FROM momen_reminder_log WHERE created_at < now() - interval '400 days'",
+			} {
+				if err := reg.DB.Exec(q).Error; err != nil {
+					slog.Error("momen cleanup failed", "error", err)
+				}
 			}
 			time.Sleep(24 * time.Hour)
 		}

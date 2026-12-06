@@ -52,6 +52,14 @@ type ServiceRegistry struct {
 	BhAdminService         *services.BhAdminService
 	ReportService          *services.ReportService
 	ReportAdminService     *services.ReportAdminService
+	MomenDeviceService     *services.MomenDeviceService
+	MomenRecordService     *services.MomenRecordService
+	MomenLetterService     *services.MomenLetterService
+	MomenSettingsService   *services.MomenSettingsService
+	MomenContentService    *services.MomenContentService
+	MomenEventService      *services.MomenEventService
+	MomenReminderJob       *services.MomenReminderJob
+	MomenAdminService      *services.MomenAdminService
 	GoogleAuthService      *services.GoogleAuthService
 	LoginMethodsService    *services.LoginMethodsService
 	AuthEventService       *services.AuthEventService
@@ -89,7 +97,16 @@ func NewServiceRegistry(db *gorm.DB, redis *redis.Client) *ServiceRegistry {
 	googleVerifier := googleVerifierFromEnv()
 	bhSvc := services.NewBhService(db, redis, assetSvc, entitlementSvc, services.VisionClassifierFromEnv())
 	reportSvc := services.NewReportService(db, redis, entitlementSvc, bhSvc, featureFlagSvc, notificationSvc)
+	momenContentSvc := services.NewMomenContentService(db, redis, assetSvc)
 	return &ServiceRegistry{
+		MomenDeviceService:     services.NewMomenDeviceService(db),
+		MomenRecordService:     services.NewMomenRecordService(db),
+		MomenLetterService:     services.NewMomenLetterService(db),
+		MomenSettingsService:   services.NewMomenSettingsService(db),
+		MomenContentService:    momenContentSvc,
+		MomenEventService:      services.NewMomenEventService(db),
+		MomenReminderJob:       services.NewMomenReminderJob(db, featureFlagSvc, notificationSvc, momenContentSvc),
+		MomenAdminService:      services.NewMomenAdminService(db, redis, auditSvc, notificationSvc),
 		ReportService:          reportSvc,
 		ReportAdminService:     services.NewReportAdminService(db, redis, auditSvc, reportSvc),
 		DB:                     db,
