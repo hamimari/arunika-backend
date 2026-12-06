@@ -62,7 +62,8 @@ func trustedProxies(raw string) []string {
 }
 
 func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) *gin.Engine {
-	r := gin.Default()
+	r := gin.New()
+	r.Use(gin.Recovery(), middlewares.AccessLogMiddleware())
 
 	// Gin trusts every proxy by default, which made ClientIP — the key of
 	// every rate limit — come from the client-controlled X-Forwarded-For.
@@ -75,6 +76,8 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 	r.Use(middlewares.ErrorMiddleware())
 	// Security headers on every response
 	r.Use(middlewares.SecurityHeadersMiddleware())
+	// Global 1 MB request-body cap. Admin asset upload enforces its own cap.
+	r.Use(middlewares.MaxBodyMiddleware(1<<20, "/admin/assets"))
 
 	// CORS — only browsers enforce it (the mobile app sends no Origin), so in
 	// production CORS_ALLOWED_ORIGINS lists the backoffice and landing sites.
@@ -178,7 +181,7 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 	// Printable PDF — accessible to guests, but filtered to what the
 	// requester is entitled to (see PrintableCardHandler.GetPrintablePDF).
 	printableHandler := handlers.NewPrintableCardHandler(db, reg.ProductService, reg.EntitlementService)
-	r.GET("/ar/printable-pdf", middlewares.OptionalAuthMiddleware(rdb), printableHandler.GetPrintablePDF)
+	r.GET("/ar/printable-pdf", middlewares.OptionalAuthMiddleware(rdb), middlewares.RateLimitMiddleware(rdb, "printable-pdf", 10, time.Minute), printableHandler.GetPrintablePDF)
 
 	// ── Tracing ──────────────────────────────────────────────────────────────
 	tracingHandler := handlers.NewTracingHandler(reg.TracingService)
