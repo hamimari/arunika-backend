@@ -31,6 +31,13 @@ func TestAccountDeletionService_DeleteAccount_Success(t *testing.T) {
 		WithArgs(userID.String()).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(childID))
 
+	// Momen Tumbuh, by child.
+	for _, table := range []string{"momen_reminder_log", "momen_child_settings", "momen_records"} {
+		mock.ExpectExec(regexp.QuoteMeta(`DELETE FROM ` + table + ` WHERE child_id IN ($1)`)).
+			WithArgs(childID).
+			WillReturnResult(sqlmock.NewResult(0, 0))
+	}
+
 	for _, table := range []string{
 		"bh_checks", "bh_hunts", "bh_hunt_quota", "bh_kamus", "bh_letter_stats", "bh_missing_labels",
 	} {
@@ -68,6 +75,14 @@ func TestAccountDeletionService_DeleteAccount_Success(t *testing.T) {
 	mock.ExpectExec(regexp.QuoteMeta(`DELETE FROM "children" WHERE parent_id = $1`)).
 		WithArgs(userID.String()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	// Momen Tumbuh, by account.
+	for _, table := range []string{"momen_events", "momen_drive_links", "momen_recovery_keys", "momen_family_keys",
+		"momen_letter_locks", "momen_records", "momen_devices"} {
+		mock.ExpectExec(regexp.QuoteMeta(`DELETE FROM ` + table + ` WHERE user_id = $1`)).
+			WithArgs(userID).
+			WillReturnResult(sqlmock.NewResult(0, 0))
+	}
 
 	for _, table := range []string{
 		"user_badges", "notification_preferences", "report_summary_log", "tracing_progress", "counting_progress", "dongeng_play_history",
