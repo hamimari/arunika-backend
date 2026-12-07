@@ -4,6 +4,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/gin-gonic/gin"
@@ -221,4 +224,39 @@ func TestTrustedProxies(t *testing.T) {
 	assert.Equal(t, defaultTrustedProxies, trustedProxies(""))
 	assert.Nil(t, trustedProxies("none"))
 	assert.Equal(t, []string{"10.0.0.2", "172.20.0.0/16"}, trustedProxies(" 10.0.0.2 , 172.20.0.0/16 "))
+}
+
+func TestRoutes_InvalidTrustedProxiesStopsStartup(t *testing.T) {
+	t.Setenv("TRUSTED_PROXIES", "not-an-ip")
+
+	db, _ := setupRouterDB(t)
+	rdb, _ := redismock.NewClientMock()
+	reg := registry.NewServiceRegistry(db, rdb)
+
+	assert.Panics(t, func() { SetupRouter(reg, rdb, db) })
+}
+
+func TestRoutes_AssetUploadGoneWhenUploadsDisabled(t *testing.T) {
+	secret := "test-secret-key-at-least-32-chars!!"
+	t.Setenv("JWT_SECRET", secret)
+	t.Setenv("MEDIA_UPLOADS_ENABLED", "")
+
+	db, _ := setupRouterDB(t)
+	rdb, _ := redismock.NewClientMock()
+	reg := registry.NewServiceRegistry(db, rdb)
+	r := SetupRouter(reg, rdb, db)
+
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"sub": "admin-1", "role": "admin", "jti": "jti-1",
+		"exp": time.Now().Add(time.Minute).Unix(),
+	}).SignedString([]byte(secret))
+	require.NoError(t, err)
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/admin/assets", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusGone, w.Code)
+	assert.Contains(t, w.Body.String(), "UPLOADS_DISABLED")
 }

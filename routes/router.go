@@ -5,7 +5,7 @@ import (
 	"arunika_backend/middlewares"
 	"arunika_backend/models"
 	"arunika_backend/registry"
-	"log"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -68,7 +68,7 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 	// Gin trusts every proxy by default, which made ClientIP — the key of
 	// every rate limit — come from the client-controlled X-Forwarded-For.
 	if err := r.SetTrustedProxies(trustedProxies(os.Getenv("TRUSTED_PROXIES"))); err != nil {
-		log.Fatalf("invalid TRUSTED_PROXIES: %v", err)
+		panic(fmt.Sprintf("invalid TRUSTED_PROXIES: %v", err))
 	}
 	r.RemoteIPHeaders = []string{"X-Forwarded-For"}
 

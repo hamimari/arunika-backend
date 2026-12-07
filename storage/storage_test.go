@@ -2,6 +2,8 @@ package storage
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -71,4 +73,37 @@ func TestMustNewPanicsOnBadConfig(t *testing.T) {
 	assert.Panics(t, func() { MustNew(Config{Driver: "ftp"}) })
 	r2 := MustNew(r2Config())
 	assert.Equal(t, "https://media.haloarunika.com/huruf/x.png", r2.URL("huruf/x.png"))
+}
+
+func TestDefaultLocalDirWithoutHome(t *testing.T) {
+	t.Setenv("HOME", "")
+	assert.Equal(t, filepath.Join(os.TempDir(), "arunika-media"), defaultLocalDir())
+}
+
+func TestLocalPutFailsWhenDirectoryCannotBeCreated(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "not-a-dir")
+	require.NoError(t, os.WriteFile(file, []byte("x"), 0o600))
+
+	l := &Local{Dir: file}
+	assert.Error(t, l.Put(context.Background(), "huruf/abc.png", "image/png", []byte("x")))
+}
+
+func TestR2PutUploadsImmutableObject(t *testing.T) {
+	var method, path, contentType, cacheControl string
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		method, path = r.Method, r.URL.Path
+		contentType, cacheControl = r.Header.Get("Content-Type"), r.Header.Get("Cache-Control")
+	}))
+	defer srv.Close()
+
+	c := r2Config()
+	c.S3Endpoint = srv.URL
+	s, err := New(c)
+	require.NoError(t, err)
+	require.NoError(t, s.Put(context.Background(), "huruf/abc.png", "image/png", []byte("x")))
+
+	assert.Equal(t, http.MethodPut, method)
+	assert.Equal(t, "/media/huruf/abc.png", path)
+	assert.Equal(t, "image/png", contentType)
+	assert.Equal(t, "public, max-age=31536000, immutable", cacheControl)
 }

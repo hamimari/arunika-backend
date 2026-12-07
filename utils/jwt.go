@@ -8,6 +8,9 @@ import (
 	"time"
 )
 
+// signingMethod is a variable only so a test can make signing fail.
+var signingMethod jwt.SigningMethod = jwt.SigningMethodHS256
+
 // GenerateJWT creates a signed access token and a refresh token UUID.
 // sessionID identifies the refresh token's row and goes in the "sid" claim,
 // so logout can end the session; the refresh token itself is never put in
@@ -31,7 +34,7 @@ func GenerateJWT(userID, email, sessionID string) (string, string, error) {
 		"exp":   time.Now().Add(15 * time.Minute).Unix(),
 	}
 
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	token := jwt.NewWithClaims(signingMethod, claims)
 	tokenString, err := token.SignedString([]byte(secret))
 	if err != nil {
 		return "", "", fmt.Errorf("failed to sign token: %w", err)

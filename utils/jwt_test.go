@@ -155,3 +155,16 @@ func TestGenerateJWT_MissingClaimsDetected(t *testing.T) {
 	assert.False(t, hasExp, "exp claim should be missing from this token")
 	assert.False(t, hasJTI, "jti claim should be missing from this token")
 }
+
+func TestGenerateJWT_SigningFailureReturnsNoTokens(t *testing.T) {
+	t.Setenv("JWT_SECRET", "test-secret-key-at-least-32-chars!!")
+	original := signingMethod
+	signingMethod = jwt.SigningMethodRS256 // rejects an HMAC secret
+	defer func() { signingMethod = original }()
+
+	tokenString, refreshToken, err := GenerateJWT("user-123", "test@example.com", "session-1")
+
+	assert.ErrorContains(t, err, "failed to sign token")
+	assert.Empty(t, tokenString)
+	assert.Empty(t, refreshToken)
+}
