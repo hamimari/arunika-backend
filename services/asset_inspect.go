@@ -1,6 +1,7 @@
 package services
 
 import (
+	"arunika_backend/petualangan"
 	"bytes"
 	"image"
 	_ "image/png" // registers the PNG decoder for image.DecodeConfig
@@ -115,9 +116,9 @@ func inspectAudio(data []byte) (*inspected, error) {
 		ok  bool
 	)
 	switch {
-	case isADTS(body):
+	case petualangan.IsADTS(body):
 		out.mime, out.ext = "audio/aac", "aac"
-		dur, ok = adtsDuration(body)
+		dur, ok = petualangan.ADTSDuration(body)
 	case isMP3Frame(body):
 		out.mime, out.ext = "audio/mpeg", "mp3"
 		dur, ok = mp3Duration(body)
@@ -151,39 +152,6 @@ func skipID3v2(b []byte) []byte {
 		return nil
 	}
 	return b[10+size:]
-}
-
-// ─── ADTS (AAC) ───────────────────────────────────────────────────────────────
-
-var adtsSampleRates = [...]int{96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350}
-
-// isADTS: 12-bit sync 0xFFF and layer bits 00.
-func isADTS(b []byte) bool {
-	return len(b) >= 7 && b[0] == 0xFF && b[1]&0xF6 == 0xF0
-}
-
-// adtsDuration walks ADTS frames; each raw data block is 1024 samples.
-func adtsDuration(b []byte) (time.Duration, bool) {
-	var samples float64
-	frames := 0
-	for len(b) >= 7 {
-		if !isADTS(b) {
-			break
-		}
-		srIdx := int(b[2]>>2) & 0x0F
-		if srIdx >= len(adtsSampleRates) {
-			return 0, false
-		}
-		length := int(b[3]&0x03)<<11 | int(b[4])<<3 | int(b[5]>>5)
-		if length < 7 || length > len(b) {
-			break
-		}
-		blocks := int(b[6]&0x03) + 1
-		samples += float64(blocks*1024) / float64(adtsSampleRates[srIdx])
-		frames++
-		b = b[length:]
-	}
-	return time.Duration(samples * float64(time.Second)), frames > 0
 }
 
 // ─── MP3 ──────────────────────────────────────────────────────────────────────

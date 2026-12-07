@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "unsafe_places": [
+    "tangga",
+    "kompor",
+    "kolam",
+    "jalan raya",
+    "kamar mandi",
+    "bak mandi",
+    "dapur",
+    "garasi",
+    "balkon",
+    "sumur",
+    "selokan",
+    "got",
+    "sungai",
+    "atap",
+    "genteng",
+    "stopkontak",
+    "colokan",
+    "listrik",
+    "pagar tinggi"
+  ],
+  "rude": [
+    "anjing",
+    "bajingan",
+    "bangsat",
+    "bego",
+    "brengsek",
+    "goblok",
+    "kontol",
+    "memek",
+    "ngentot",
+    "tolol"
+  ]
+}
