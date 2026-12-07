@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 
 	"arunika_backend/models"
 	"arunika_backend/petualangan"
@@ -74,6 +75,15 @@ func ppText(field, value string, max int) error {
 	return nil
 }
 
+// ppName is ppText for a name another family reads. Direction overrides would
+// let it display as something else.
+func ppName(field, value string, max int) error {
+	if strings.ContainsFunc(value, func(r rune) bool { return unicode.Is(unicode.Bidi_Control, r) }) {
+		return ppInvalid(field, "invalid")
+	}
+	return ppText(field, value, max)
+}
+
 // ppSQLLogger keeps query values (documents, clue text, labels) out of logs.
 var ppSQLLogger = logger.New(
 	log.New(slogWriter{}, "", 0),
@@ -137,6 +147,10 @@ type ppCore struct {
 
 func newPpCore(d PpDeps) ppCore {
 	d.BaseURL = strings.TrimRight(d.BaseURL, "/")
+	// Push titles and bodies carry family text.
+	if n, ok := d.Notify.(*NotificationService); ok && n.db != nil {
+		d.Notify = n.withLogger(ppSQLLogger)
+	}
 	if d.Transcriber == nil {
 		d.Transcriber = NoTranscriber{}
 	}

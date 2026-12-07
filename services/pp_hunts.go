@@ -668,8 +668,15 @@ func (s *PpService) removeHunts(tx *gorm.DB, huntIDs []uuid.UUID) error {
 	if len(huntIDs) == 0 {
 		return nil
 	}
+	// SaveVoice and CreateShare hold the hunt row while they write. Waiting
+	// for them here means no recording or copy is cascaded away unqueued.
+	var locked []uuid.UUID
+	err := tx.Raw("SELECT id FROM pp_hunts WHERE id IN ? ORDER BY id FOR UPDATE", huntIDs).Scan(&locked).Error
+	if err != nil {
+		return err
+	}
 	var shares []models.PpShare
-	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("hunt_id IN ?", huntIDs).Find(&shares).Error
+	err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("hunt_id IN ?", huntIDs).Find(&shares).Error
 	if err != nil {
 		return err
 	}

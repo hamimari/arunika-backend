@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"net"
 	"net/http"
 	"strconv"
 	"sync"
@@ -45,10 +46,20 @@ func UserRateLimit(rdb *redis.Client, prefix string, limit int, window time.Dura
 	})
 }
 
-// IPRateLimit is the same, per client address.
+// clientNetwork is the address a limit is keyed by. An IPv6 subscriber holds a
+// whole /64, so single addresses would be free to rotate.
+func clientNetwork(address string) string {
+	ip := net.ParseIP(address)
+	if ip == nil || ip.To4() != nil {
+		return address
+	}
+	return ip.Mask(net.CIDRMask(64, 128)).String()
+}
+
+// IPRateLimit is the same, per client address (per /64 for IPv6).
 func IPRateLimit(rdb *redis.Client, prefix string, limit int, window time.Duration, failClosed bool) gin.HandlerFunc {
 	return keyedRateLimit(rdb, limit, window, failClosed, func(c *gin.Context) string {
-		return "ratelimit:" + prefix + ":ip:" + c.ClientIP()
+		return "ratelimit:" + prefix + ":ip:" + clientNetwork(c.ClientIP())
 	})
 }
 

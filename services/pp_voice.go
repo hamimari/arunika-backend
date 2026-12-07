@@ -156,7 +156,7 @@ func (s *PpService) SaveVoice(ctx context.Context, userID, clueID uuid.UUID, dat
 		return s.touchVoiceHunt(tx, h)
 	})
 	if err != nil {
-		if delErr := s.Private.Delete(ctx, key); delErr != nil {
+		if delErr := s.Private.Delete(context.WithoutCancel(ctx), key); delErr != nil {
 			slog.Error("pp: orphaned recording", "clue_id", clueID, "error", delErr)
 		}
 		return nil, err

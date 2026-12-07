@@ -24,12 +24,16 @@ import (
 const (
 	purposePpLookup = "pp_lookup"
 
-	ppShareDuration   = 7 * 24 * time.Hour
+	ppShareDuration = 7 * 24 * time.Hour
+	// ppPendingDuration is how long a share may wait for a moderator. After
+	// it the share ends and its recording copies are deleted.
+	ppPendingDuration = 7 * 24 * time.Hour
 	ppCodeDuration    = 24 * time.Hour
 	ppLookupTTL       = 5 * time.Minute
 	ppMaxShares       = 3
 	ppMaxFamilies     = 5
 	ppMaxOpenRequests = 20
+	ppRejoinQuiet     = time.Hour
 	ppEndedVisible    = 24 * time.Hour
 	ppEndedShareList  = 10
 
@@ -98,10 +102,13 @@ func utcPtr(t *time.Time) *time.Time {
 
 func shareNotFound() *PpError { return ppNotFound("SHARE_NOT_FOUND") }
 
-// effectiveStatus treats a share past its access time as ended even before the
-// job has run.
+// effectiveStatus treats a share past its access or review time as ended even
+// before the job has run.
 func effectiveStatus(s models.PpShare, now time.Time) string {
 	if s.Status == models.PpShareActive && s.AccessUntil != nil && !s.AccessUntil.After(now) {
+		return models.PpShareEnded
+	}
+	if s.Status == models.PpSharePendingReview && !s.CreatedAt.Add(ppPendingDuration).After(now) {
 		return models.PpShareEnded
 	}
 	return s.Status
@@ -265,7 +272,7 @@ func (s *PpService) CreateShare(ctx context.Context, userID, huntID uuid.UUID, i
 	}
 	nickname := ""
 	if in.Nickname != nil {
-		if err := ppText("nickname", *in.Nickname, 20); err != nil {
+		if err := ppName("nickname", *in.Nickname, 20); err != nil {
 			return nil, err
 		}
 		nickname = *in.Nickname
@@ -298,8 +305,9 @@ func (s *PpService) CreateShare(ctx context.Context, userID, huntID uuid.UUID, i
 		}
 		var running int64
 		err = tx.Model(&models.PpShare{}).
-			Where("hunt_id = ? AND (status = ? OR (status = ? AND access_until > ?))",
-				h.ID, models.PpSharePendingReview, models.PpShareActive, s.now()).Count(&running).Error
+			Where("hunt_id = ? AND ((status = ? AND created_at > ?) OR (status = ? AND access_until > ?))",
+				h.ID, models.PpSharePendingReview, s.now().Add(-ppPendingDuration),
+				models.PpShareActive, s.now()).Count(&running).Error
 		if err != nil {
 			return err
 		}
@@ -442,8 +450,10 @@ func (s *PpService) CreateShare(ctx context.Context, userID, huntID uuid.UUID, i
 		return err
 	})
 	if err != nil {
+		// The client may have hung up; the copies must go anyway.
+		cleanup := context.WithoutCancel(ctx)
 		for _, key := range copied {
-			if delErr := s.Private.Delete(ctx, key); delErr != nil {
+			if delErr := s.Private.Delete(cleanup, key); delErr != nil {
 				slog.Error("pp: orphaned shared recording", "share_id", shareID, "error", delErr)
 			}
 		}
@@ -781,7 +791,7 @@ func (s *PpService) guestView(share models.PpShare, member models.PpShareMember)
 }
 
 func familyLabel(label string) error {
-	if err := ppText("family_label", label, 30); err != nil {
+	if err := ppName("family_label", label, 30); err != nil {
 		return err
 	}
 	if len(petualangan.Filter(label)) > 0 {
@@ -824,12 +834,16 @@ func (s *PpService) Join(ctx context.Context, userID uuid.UUID, lookupToken, lab
 				member = &models.PpShareMember{ShareID: share.ID, GuestAccount: userID, Status: models.PpMemberLeft}
 			}
 			if member.Status == models.PpMemberLeft {
+				// Leaving and asking again must not ring the owner each time.
+				announce := member.ID == uuid.Nil || s.now().Sub(member.RequestedAt) >= ppRejoinQuiet
 				member.Status, member.GuestLabel = models.PpMemberRequested, label
 				member.RequestedAt, member.DecidedAt = s.now(), nil
 				if err := tx.Save(member).Error; err != nil {
 					return err
 				}
-				owner = share.OwnerAccount
+				if announce {
+					owner = share.OwnerAccount
+				}
 			}
 			view := s.guestView(share, *member)
 			out, title = &view, view.Preview.Title
@@ -958,15 +972,22 @@ func (s *PpService) Accept(userID, shareID uuid.UUID, label string) (*PpShareGue
 
 // Leave removes the caller. A declined family stays declined.
 func (s *PpService) Leave(userID, shareID uuid.UUID) error {
-	member, err := memberOf(s.db, shareID, userID)
-	if err != nil {
-		return err
-	}
-	if member == nil {
-		return shareNotFound()
-	}
-	return s.db.Model(&models.PpShareMember{}).Where("id = ? AND status <> ?", member.ID, models.PpMemberDeclined).
-		Updates(map[string]interface{}{"status": models.PpMemberLeft, "decided_at": s.now()}).Error
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		mine, err := memberOf(tx, shareID, userID)
+		if err != nil {
+			return err
+		}
+		if mine == nil {
+			return shareNotFound()
+		}
+		// Approve, Accept and Join decide under the share lock; so does this.
+		var locked string
+		if err := tx.Raw("SELECT id FROM pp_shares WHERE id = ? FOR UPDATE", shareID).Scan(&locked).Error; err != nil {
+			return err
+		}
+		return tx.Model(&models.PpShareMember{}).Where("id = ? AND status <> ?", mine.ID, models.PpMemberDeclined).
+			Updates(map[string]interface{}{"status": models.PpMemberLeft, "decided_at": s.now()}).Error
+	})
 }
 
 type PpSnapshotClue struct {
@@ -1048,7 +1069,8 @@ func (s *PpService) Links(userID uuid.UUID) ([]PpLink, error) {
 	return out, nil
 }
 
-// DeleteLink removes both directions.
+// DeleteLink removes both directions and any invitation still waiting between
+// the two families: accepting one would bring the link back.
 func (s *PpService) DeleteLink(userID, linkID uuid.UUID) error {
 	var link models.PpFamilyLink
 	err := s.db.Where("id = ? AND account_id = ?", linkID, userID).First(&link).Error
@@ -1058,6 +1080,16 @@ func (s *PpService) DeleteLink(userID, linkID uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	return s.db.Where("(account_id = ? AND peer_account_id = ?) OR (account_id = ? AND peer_account_id = ?)",
-		link.AccountID, link.PeerAccountID, link.PeerAccountID, link.AccountID).Delete(&models.PpFamilyLink{}).Error
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		err := tx.Exec(`UPDATE pp_share_members m SET status = ?, decided_at = ?
+			FROM pp_shares s WHERE s.id = m.share_id AND m.status = ?
+			AND ((s.owner_account = ? AND m.guest_account = ?) OR (s.owner_account = ? AND m.guest_account = ?))`,
+			models.PpMemberLeft, s.now(), models.PpMemberInvited,
+			link.AccountID, link.PeerAccountID, link.PeerAccountID, link.AccountID).Error
+		if err != nil {
+			return err
+		}
+		return tx.Where("(account_id = ? AND peer_account_id = ?) OR (account_id = ? AND peer_account_id = ?)",
+			link.AccountID, link.PeerAccountID, link.PeerAccountID, link.AccountID).Delete(&models.PpFamilyLink{}).Error
+	})
 }

@@ -133,3 +133,23 @@ func TestRequireAdminFeatureRole(t *testing.T) {
 	assert.Equal(t, 403, run(0, nil))
 	assert.Equal(t, 403, run(0, errors.New("down")))
 }
+
+// One IPv6 subscriber holds a whole /64, so it counts as one client.
+func TestIPRateLimitGroupsIPv6By64(t *testing.T) {
+	rdb, _ := newRedisClient(t)
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	engine.GET("/", IPRateLimit(rdb, "v6", 1, time.Minute, true), func(c *gin.Context) { c.Status(http.StatusOK) })
+	call := func(remote string) int {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.RemoteAddr = remote
+		engine.ServeHTTP(w, req)
+		return w.Code
+	}
+	assert.Equal(t, http.StatusOK, call("[2001:db8:1:2::1]:1000"))
+	assert.Equal(t, http.StatusTooManyRequests, call("[2001:db8:1:2:ffff::9]:1000"))
+	assert.Equal(t, http.StatusOK, call("[2001:db8:1:3::1]:1000"))
+	assert.Equal(t, http.StatusOK, call("203.0.113.1:1000"))
+	assert.Equal(t, http.StatusOK, call("203.0.113.2:1000"))
+}
