@@ -11,6 +11,7 @@ import (
 	"golang.org/x/oauth2/google"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"gorm.io/gorm/logger"
 	"log/slog"
 	"net/http"
 	"os"
@@ -63,6 +64,11 @@ type NotificationService struct {
 
 func NewNotificationService(db *gorm.DB) *NotificationService {
 	return &NotificationService{db: db, httpClient: &http.Client{Timeout: 10 * time.Second}}
+}
+
+// withLogger is a copy of the service whose queries log through l.
+func (s *NotificationService) withLogger(l logger.Interface) *NotificationService {
+	return &NotificationService{db: s.db.Session(&gorm.Session{Logger: l}), httpClient: s.httpClient}
 }
 
 // Send inserts a notification record and delivers FCM push to all user devices.

@@ -173,6 +173,8 @@ func (s *AccountDeletionService) DeleteAccount(userID uuid.UUID) error {
 // queued first; the blob job deletes the objects after the commit. Order
 // follows the foreign keys.
 var ppDeletionSQL = []string{
+	// Waits for uploads and shares in flight, so their files are queued too.
+	`SELECT id FROM pp_hunts WHERE account_id = @user ORDER BY id FOR UPDATE`,
 	`INSERT INTO pp_blob_deletions (store, key)
 		SELECT 'private', c.voice_key FROM pp_clues c JOIN pp_hunts h ON h.id = c.hunt_id
 		WHERE h.account_id = @user AND c.voice_key IS NOT NULL`,

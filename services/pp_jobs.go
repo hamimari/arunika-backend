@@ -27,7 +27,7 @@ func NewPpJobs(db *gorm.DB, private storage.PrivateStore) *PpJobs {
 	return &PpJobs{db: db.Session(&gorm.Session{Logger: ppSQLLogger}), private: private}
 }
 
-// RunOnce ends expired shares, drops expired codes, deletes queued files and
+// RunOnce ends expired and never-reviewed shares, drops expired codes, deletes queued files and
 // purges maps deleted more than thirty days ago.
 func (j *PpJobs) RunOnce(ctx context.Context, now time.Time) {
 	for name, step := range map[string]func(context.Context, time.Time) error{
@@ -44,7 +44,9 @@ func (j *PpJobs) endShares(_ context.Context, now time.Time) error {
 	return j.db.Transaction(func(tx *gorm.DB) error {
 		var shares []models.PpShare
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
-			Where("status = ? AND access_until <= ?", models.PpShareActive, now).Find(&shares).Error
+			Where("(status = ? AND access_until <= ?) OR (status = ? AND created_at <= ?)",
+				models.PpShareActive, now, models.PpSharePendingReview, now.Add(-ppPendingDuration)).
+			Find(&shares).Error
 		if err != nil {
 			return err
 		}

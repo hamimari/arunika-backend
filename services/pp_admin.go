@@ -773,8 +773,8 @@ type PpHoldItem struct {
 // visibleHolds are the holds of shares that are still running.
 func (s *PpAdminService) visibleHolds() *gorm.DB {
 	return s.db.Table("pp_clue_holds AS o").
-		Joins("JOIN pp_shares s ON s.id = o.share_id AND (s.status = ? OR (s.status = ? AND s.access_until > ?))",
-			models.PpSharePendingReview, models.PpShareActive, s.now())
+		Joins("JOIN pp_shares s ON s.id = o.share_id AND ((s.status = ? AND s.created_at > ?) OR (s.status = ? AND s.access_until > ?))",
+			models.PpSharePendingReview, s.now().Add(-ppPendingDuration), models.PpShareActive, s.now())
 }
 
 func (s *PpAdminService) Holds(status string, page, size int) ([]PpHoldItem, int64, error) {
@@ -784,13 +784,14 @@ func (s *PpAdminService) Holds(status string, page, size int) ([]PpHoldItem, int
 	if status != models.PpHoldOpen && status != models.PpHoldAllowed && status != models.PpHoldHidden {
 		return nil, 0, ppInvalid("status", "invalid")
 	}
-	q := s.visibleHolds().Joins("JOIN pp_hunts h ON h.id = s.hunt_id").Where("o.status = ?", status)
+	q := s.visibleHolds().Where("o.status = ?", status)
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 	out := []PpHoldItem{}
-	err := q.Select("o.id, o.share_id, h.title AS hunt_title, o.field, o.reasons, o.created_at, o.status").
+	// The title as it would be shared: the owner's own may hold a child's name.
+	err := q.Select("o.id, o.share_id, s.snapshot->>'title' AS hunt_title, o.field, o.reasons, o.created_at, o.status").
 		Order("o.created_at, o.id").Limit(size).Offset((page - 1) * size).Scan(&out).Error
 	return out, total, err
 }
