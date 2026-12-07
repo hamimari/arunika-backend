@@ -31,8 +31,10 @@ func TestAccountDeletionService_DeleteAccount_Success(t *testing.T) {
 		WithArgs(userID.String()).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(childID))
 
-	// Peta Petualangan: hunts locked, recordings queued, then rows, before the
+	// Peta Petualangan: maps and hunts locked, recordings queued, then rows, before the
 	// children.
+	mock.ExpectExec(regexp.QuoteMeta(`SELECT id FROM pp_maps WHERE account_id`)).
+		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(regexp.QuoteMeta(`SELECT id FROM pp_hunts WHERE account_id`)).
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	for _, statement := range []string{

@@ -222,6 +222,21 @@ func (s *PpService) Media(ctx context.Context, token string) ([]byte, error) {
 	if n == 0 {
 		return nil, mediaNotFound()
 	}
+	if strings.HasPrefix(c.Key, ppSharePrefix) {
+		var share models.PpShare
+		err := s.db.Where("id = (SELECT share_id FROM pp_share_voices WHERE voice_key = ? LIMIT 1)", c.Key).
+			First(&share).Error
+		if err != nil {
+			return nil, err
+		}
+		paused, err := sharePaused(s.db, share, s.now())
+		if err != nil {
+			return nil, err
+		}
+		if paused {
+			return nil, mediaNotFound()
+		}
+	}
 	data, err := s.Private.Get(ctx, c.Key)
 	if err != nil {
 		return nil, mediaNotFound()

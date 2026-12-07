@@ -1158,7 +1158,8 @@ components:
       properties:
         id: { type: string, format: uuid }
         hunt_id: { type: string, format: uuid }
-        status: { type: string, enum: [pending_review, active, ended, revoked] }
+        status: { type: string, enum: [pending_review, active, ended, revoked], description: 'A share not reviewed within 7 days of creation is ended, with access_until null' }
+        paused: { type: boolean, description: 'True while an active share cannot be played: the hunt is not ready, or a shared pin is no longer safe on the current map' }
         show_nickname: { type: boolean }
         nickname: { type: [string, 'null'] }
         code: { type: [string, 'null'] }
@@ -1173,6 +1174,7 @@ components:
         share_id: { type: string, format: uuid }
         member_id: { type: string, format: uuid }
         status: { type: string }
+        paused: { type: boolean, description: 'True while the snapshot cannot be fetched; delete any offline copy' }
         preview: { $ref: '#/components/schemas/PpPreview' }
         access_until: { type: [string, 'null'], format: date-time }
     PpComponentInput:
@@ -7606,7 +7608,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PpError' }
         '410':
-          description: Gone
+          description: 'SHARE_ENDED, or SHARE_PAUSED while the owner''s hunt is not safe to play. Delete any offline copy for both'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PpError' }
@@ -8149,7 +8151,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PpError' }
         '429':
-          description: Too many requests
+          description: 'RATE_LIMITED, or CODE_LOCKED: 10 wrong codes an hour for the account, or 3000 an hour over all accounts'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PpError' }
@@ -8343,7 +8345,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PpError' }
         '410':
-          description: Gone
+          description: 'SHARE_ENDED, or SHARE_PAUSED while the owner''s hunt is not safe to play. Delete any offline copy for both'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PpError' }
@@ -8380,6 +8382,7 @@ paths:
     delete:
       tags: [peta-petualangan]
       summary: 'Forget a family, both directions. Needs X-Parent-Gate. Needs flag pp_sharing'
+      description: 'Also cuts each family off from the other''s shares: the removed guest becomes declined, the caller as guest becomes left.'
       operationId: delete_pp_family_links_id
       security: [{ bearerAuth: [] }]
       parameters:

@@ -562,6 +562,17 @@ func (s *PpService) ReadyHunt(userID, huntID uuid.UUID, rev, mapRev int) (*PpHun
 	}
 	var view *PpHuntView
 	err = s.db.Transaction(func(tx *gorm.DB) error {
+		// A pack publish or map save in flight would not see this hunt among
+		// the ready ones to re-check, so wait for it. Map before hunt, the
+		// order SaveMap locks in.
+		if err := tx.Exec("SELECT pg_advisory_xact_lock_shared(?)", ppPackLock).Error; err != nil {
+			return err
+		}
+		found, err := ownHunt(tx, userID, huntID, false)
+		if err != nil {
+			return err
+		}
+		m, mapErr := ownMap(tx, userID, found.MapID, true)
 		h, err := ownHunt(tx, userID, huntID, true)
 		if err != nil {
 			return err
@@ -569,9 +580,8 @@ func (s *PpService) ReadyHunt(userID, huntID uuid.UUID, rev, mapRev int) (*PpHun
 		if h.Rev != rev {
 			return s.revConflict(tx, *h)
 		}
-		m, err := ownMap(tx, userID, h.MapID, false)
-		if err != nil {
-			return err
+		if mapErr != nil {
+			return mapErr
 		}
 		if m.Rev != mapRev {
 			return ppConflict("MAP_REV_STALE", "map_rev", m.Rev)

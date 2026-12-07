@@ -40,6 +40,12 @@ const (
 	ppCodeFailLimit  = 10
 	ppCodeFailWindow = time.Hour
 	ppCodeLockTTL    = time.Hour
+	// ppCodeGlobalLimit caps wrong codes per hour over all accounts. One
+	// account gets 10 and one address 30 requests, so reaching it takes 300
+	// accounts on 100 addresses, far above honest mistyping; at it, a guesser
+	// facing 100 live codes expects 0.3 hits an hour (3000 x 100 / 1e6).
+	ppCodeGlobalLimit = 3000
+	ppCodeGlobalKey   = "pp:lookupfail:global"
 
 	reasonVoiceUnreviewed = "VOICE_UNREVIEWED"
 )
@@ -56,6 +62,7 @@ type PpShareOwner struct {
 	ID            uuid.UUID      `json:"id"`
 	HuntID        uuid.UUID      `json:"hunt_id"`
 	Status        string         `json:"status"`
+	Paused        bool           `json:"paused"`
 	ShowNickname  bool           `json:"show_nickname"`
 	Nickname      *string        `json:"nickname"`
 	Code          *string        `json:"code"`
@@ -78,6 +85,7 @@ type PpShareGuest struct {
 	ShareID     uuid.UUID  `json:"share_id"`
 	MemberID    uuid.UUID  `json:"member_id"`
 	Status      string     `json:"status"`
+	Paused      bool       `json:"paused"`
 	Preview     PpPreview  `json:"preview"`
 	AccessUntil *time.Time `json:"access_until"`
 }
@@ -122,6 +130,56 @@ func previewOf(raw models.JSONB) PpPreview {
 		p.Layers = append(p.Layers, l.ID)
 	}
 	return p
+}
+
+func sharePausedError() *PpError {
+	return ppFail(http.StatusGone, "SHARE_PAUSED", "the hunt is being changed")
+}
+
+// sharePaused reports whether an active share must not be played: the owner's
+// hunt is not ready, or a pin of the shared copy fails against the owner's map
+// and the library as they are now. It is worked out on every read, so nothing
+// has to remember to pause or resume. The second test matters because the copy
+// is frozen: moving a pin and readying the hunt does not move the copy's pin.
+func sharePaused(tx *gorm.DB, share models.PpShare, now time.Time) (bool, error) {
+	if effectiveStatus(share, now) != models.PpShareActive {
+		return false, nil
+	}
+	var hunt models.PpHunt
+	err := tx.Where("id = ?", share.HuntID).First(&hunt).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return true, nil
+	}
+	if err != nil || hunt.Status != models.PpHuntReady {
+		return true, err
+	}
+	m, err := ownMap(tx, share.OwnerAccount, hunt.MapID, false)
+	if err != nil {
+		return true, err
+	}
+	doc, err := mapDocOf(m)
+	if err != nil {
+		return true, err
+	}
+	meta, _, _, err := currentLibrary(tx)
+	if err != nil {
+		return true, err
+	}
+	var snap petualangan.Snapshot
+	if err := json.Unmarshal(share.Snapshot, &snap); err != nil {
+		return true, err
+	}
+	clues := make([]petualangan.ClueInput, len(snap.Clues))
+	for i, c := range snap.Clues {
+		clues[i] = petualangan.ClueInput{
+			ID: c.ID, Position: c.Position, IsTreasure: c.IsTreasure, Kind: petualangan.KindRiddle,
+			Layer: c.Layer, X: c.X, Y: c.Y,
+		}
+	}
+	res := petualangan.Validate(doc, petualangan.HuntInput{Clues: clues}, meta,
+		petualangan.Limits{MaxClues: petualangan.PremiumMaxClues}, petualangan.ModeSave)
+	// Fewer judged clues than shared ones means the pins were not checked.
+	return len(res.Clues) != len(snap.Clues) || len(failingPins(res.Problems)) > 0, nil
 }
 
 // endShare closes a share: no code, no recordings, and nothing of the hunt but
@@ -218,6 +276,11 @@ func (s *PpService) ownerView(tx *gorm.DB, share models.PpShare) (*PpShareOwner,
 		}
 	}
 	view.OpenHolds = int(open)
+	paused, err := sharePaused(tx, share, now)
+	if err != nil {
+		return nil, err
+	}
+	view.Paused = paused
 	var members []models.PpShareMember
 	if err := tx.Where("share_id = ?", share.ID).Order("requested_at, id").Find(&members).Error; err != nil {
 		return nil, err
@@ -670,7 +733,7 @@ func limiterDown() *PpError {
 // guarded runs one code guess. The failure is reserved before the work and
 // given back on success, so parallel guesses cannot pass the limit. Ten
 // failures in an hour lock the account for an hour. Without Redis it refuses.
-func (s *PpService) guarded(ctx context.Context, userID uuid.UUID, work func() error) error {
+func (s *PpService) guarded(ctx context.Context, userID uuid.UUID, isGuess bool, work func() error) error {
 	if s.Redis == nil {
 		return limiterDown()
 	}
@@ -693,9 +756,25 @@ func (s *PpService) guarded(ctx context.Context, userID uuid.UUID, work func() e
 		}
 		return ppTooMany("CODE_LOCKED", ppCodeLockTTL)
 	}
+	// Only a typed code is a guess; a join carries a signed token.
+	var total int64
+	if isGuess {
+		if total, err = bump(ctx, s.Redis, ppCodeGlobalKey, ppCodeFailWindow); err != nil {
+			return limiterDown()
+		}
+		if total > ppCodeGlobalLimit {
+			wait := s.Redis.TTL(ctx, ppCodeGlobalKey).Val()
+			s.Redis.Decr(ctx, ppCodeGlobalKey)
+			s.Redis.Decr(ctx, failKey)
+			return ppTooMany("CODE_LOCKED", wait)
+		}
+	}
 	err = work()
 	var refused *PpError
 	if errors.As(err, &refused) && refused.Code == "CODE_INVALID" {
+		if total == ppCodeGlobalLimit {
+			slog.Warn("pp: global share-code limit reached", "limit", ppCodeGlobalLimit)
+		}
 		if n >= ppCodeFailLimit {
 			if lockErr := lock(); lockErr != nil {
 				return limiterDown()
@@ -704,6 +783,9 @@ func (s *PpService) guarded(ctx context.Context, userID uuid.UUID, work func() e
 		return err
 	}
 	s.Redis.Decr(ctx, failKey)
+	if isGuess {
+		s.Redis.Decr(ctx, ppCodeGlobalKey)
+	}
 	return err
 }
 
@@ -752,7 +834,7 @@ func (s *PpService) Lookup(ctx context.Context, userID uuid.UUID, code string) (
 		return nil, err
 	}
 	var out *PpLookup
-	err = s.guarded(ctx, userID, func() error {
+	err = s.guarded(ctx, userID, true, func() error {
 		var shares []models.PpShare
 		if err := s.db.Where("code_hash = ?", hash).Limit(1).Find(&shares).Error; err != nil {
 			return err
@@ -778,7 +860,7 @@ func (s *PpService) Lookup(ctx context.Context, userID uuid.UUID, code string) (
 	return out, nil
 }
 
-func (s *PpService) guestView(share models.PpShare, member models.PpShareMember) PpShareGuest {
+func (s *PpService) guestView(tx *gorm.DB, share models.PpShare, member models.PpShareMember) (PpShareGuest, error) {
 	view := PpShareGuest{
 		ShareID: share.ID, MemberID: member.ID, Status: member.Status,
 		Preview: previewOf(share.Snapshot), AccessUntil: utcPtr(share.AccessUntil),
@@ -786,8 +868,11 @@ func (s *PpService) guestView(share models.PpShare, member models.PpShareMember)
 	if status := effectiveStatus(share, s.now()); status == models.PpShareEnded || status == models.PpShareRevoked {
 		view.Status = status
 		view.Preview = PpPreview{Title: view.Preview.Title, Layers: []string{}}
+		return view, nil
 	}
-	return view
+	paused, err := sharePaused(tx, share, s.now())
+	view.Paused = paused
+	return view, err
 }
 
 func familyLabel(label string) error {
@@ -808,7 +893,7 @@ func (s *PpService) Join(ctx context.Context, userID uuid.UUID, lookupToken, lab
 	var out *PpShareGuest
 	var owner uuid.UUID
 	var title string
-	err := s.guarded(ctx, userID, func() error {
+	err := s.guarded(ctx, userID, false, func() error {
 		c, err := parsePurposeTokenAt(purposePpLookup, lookupToken, s.now)
 		if err != nil || c.UserID != userID.String() {
 			return codeInvalid()
@@ -845,7 +930,10 @@ func (s *PpService) Join(ctx context.Context, userID uuid.UUID, lookupToken, lab
 					owner = share.OwnerAccount
 				}
 			}
-			view := s.guestView(share, *member)
+			view, err := s.guestView(tx, share, *member)
+			if err != nil {
+				return err
+			}
 			out, title = &view, view.Preview.Title
 			return nil
 		})
@@ -889,13 +977,18 @@ func (s *PpService) Received(userID uuid.UUID) ([]PpShareGuest, error) {
 		if closedAt != nil && now.Sub(*closedAt) > ppEndedVisible {
 			continue
 		}
-		out = append(out, s.guestView(share, m))
+		view, err := s.guestView(s.db, share, m)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, view)
 	}
 	return out, nil
 }
 
 // guestShare is the access rule for guest content: an approved member of an
-// active share inside its access time. Anyone else gets 404.
+// active share inside its access time. Anyone else gets 404. A paused share
+// answers 410 like an ended one, so a client drops its offline copy.
 func guestShare(tx *gorm.DB, userID, shareID uuid.UUID, now time.Time) (*models.PpShare, *models.PpShareMember, error) {
 	member, err := memberOf(tx, shareID, userID)
 	if err != nil {
@@ -914,6 +1007,13 @@ func guestShare(tx *gorm.DB, userID, shareID uuid.UUID, now time.Time) (*models.
 	}
 	if effectiveStatus(share, now) != models.PpShareActive {
 		return nil, nil, ppEnded()
+	}
+	paused, err := sharePaused(tx, share, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	if paused {
+		return nil, nil, sharePausedError()
 	}
 	return &share, member, nil
 }
@@ -960,7 +1060,10 @@ func (s *PpService) Accept(userID, shareID uuid.UUID, label string) (*PpShareGue
 		if err := s.linkFamilies(tx, share, userID, label); err != nil {
 			return err
 		}
-		view := s.guestView(share, *mine)
+		view, err := s.guestView(tx, share, *mine)
+		if err != nil {
+			return err
+		}
 		out = &view
 		return nil
 	})
@@ -1069,8 +1172,10 @@ func (s *PpService) Links(userID uuid.UUID) ([]PpLink, error) {
 	return out, nil
 }
 
-// DeleteLink removes both directions and any invitation still waiting between
-// the two families: accepting one would bring the link back.
+// DeleteLink removes both directions and cuts each family off from the other's
+// shares. Where the caller is the owner the other family is declined, so a code
+// they still know does not let them ask again; where the caller is the guest
+// they simply leave.
 func (s *PpService) DeleteLink(userID, linkID uuid.UUID) error {
 	var link models.PpFamilyLink
 	err := s.db.Where("id = ? AND account_id = ?", linkID, userID).First(&link).Error
@@ -1080,16 +1185,30 @@ func (s *PpService) DeleteLink(userID, linkID uuid.UUID) error {
 	if err != nil {
 		return err
 	}
+	peer := link.PeerAccountID
 	return s.db.Transaction(func(tx *gorm.DB) error {
-		err := tx.Exec(`UPDATE pp_share_members m SET status = ?, decided_at = ?
-			FROM pp_shares s WHERE s.id = m.share_id AND m.status = ?
-			AND ((s.owner_account = ? AND m.guest_account = ?) OR (s.owner_account = ? AND m.guest_account = ?))`,
-			models.PpMemberLeft, s.now(), models.PpMemberInvited,
-			link.AccountID, link.PeerAccountID, link.PeerAccountID, link.AccountID).Error
+		// Waits for an approve or accept in flight.
+		var locked []uuid.UUID
+		err := tx.Raw(`SELECT s.id FROM pp_shares s WHERE EXISTS (SELECT 1 FROM pp_share_members m
+			WHERE m.share_id = s.id AND ((s.owner_account = ? AND m.guest_account = ?)
+			OR (s.owner_account = ? AND m.guest_account = ?))) ORDER BY s.id FOR UPDATE`,
+			userID, peer, peer, userID).Scan(&locked).Error
 		if err != nil {
 			return err
 		}
+		for _, cut := range []struct {
+			owner, guest uuid.UUID
+			status       string
+		}{{userID, peer, models.PpMemberDeclined}, {peer, userID, models.PpMemberLeft}} {
+			err := tx.Exec(`UPDATE pp_share_members m SET status = ?, decided_at = ?
+				FROM pp_shares s WHERE s.id = m.share_id AND s.owner_account = ? AND m.guest_account = ?
+				AND m.status IN ?`, cut.status, s.now(), cut.owner, cut.guest,
+				[]string{models.PpMemberRequested, models.PpMemberInvited, models.PpMemberApproved}).Error
+			if err != nil {
+				return err
+			}
+		}
 		return tx.Where("(account_id = ? AND peer_account_id = ?) OR (account_id = ? AND peer_account_id = ?)",
-			link.AccountID, link.PeerAccountID, link.PeerAccountID, link.AccountID).Delete(&models.PpFamilyLink{}).Error
+			userID, peer, peer, userID).Delete(&models.PpFamilyLink{}).Error
 	})
 }

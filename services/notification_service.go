@@ -46,6 +46,9 @@ type PushMessage struct {
 	// AndroidChannelID selects the app's Android notification channel;
 	// empty uses the app's default channel.
 	AndroidChannelID string
+	// storedBody, when set, is kept in the inbox row instead of Body, for text
+	// that names another account: it would outlive that account.
+	storedBody string
 	// dataOnly sends no visible notification.
 	dataOnly bool
 }
@@ -87,6 +90,9 @@ func (s *NotificationService) SendToUser(userID uuid.UUID, notifType string, msg
 		Title:  msg.Title,
 		Body:   msg.Body,
 		Type:   notifType,
+	}
+	if msg.storedBody != "" {
+		notif.Body = msg.storedBody
 	}
 	if err := s.db.Create(&notif).Error; err != nil {
 		slog.Error("NotificationService.SendToUser: db insert", "error", err)

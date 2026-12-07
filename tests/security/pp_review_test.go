@@ -6,6 +6,7 @@ package security_test
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -248,4 +249,202 @@ func TestPpCancelledShareLeavesNoCopy(t *testing.T) {
 	_, err := k.Reg.PpService.CreateShare(ctx, owner.ID, hunt.ID, services.PpShareCreate{})
 	require.Error(t, err)
 	assert.Empty(t, store.live)
+}
+
+// sharedWithGuest is an active share with a recording and an approved guest.
+func sharedWithGuest(k *ppkit.Kit) (owner, guest *ppkit.Family, hunt ppkit.Hunt, share map[string]interface{}) {
+	k.Reg.PpService.SetTranscriber(silent{})
+	owner = k.Family()
+	hunt = k.ReadyHunt(owner)
+	k.Voice(owner, hunt.Clues[0], ppkit.ADTS(20)).Want(http.StatusOK)
+	k.Ready(owner, hunt.ID).Want(http.StatusOK)
+	share = k.Share(owner, hunt.ID)
+	require.Equal(k.T, "active", share["status"])
+	guest, _ = k.ApprovedGuest(owner, share, "Keluarga Sari")
+	return owner, guest, hunt, share
+}
+
+func voicePath(k *ppkit.Kit, guest *ppkit.Family, shareID string) string {
+	data := k.Do(guest, "GET", "/pp/shares/"+shareID+"/snapshot", nil).Want(http.StatusOK).Data()
+	clue := data["snapshot"].(map[string]interface{})["clues"].([]interface{})[0].(map[string]interface{})
+	return strings.TrimPrefix(clue["voice_url"].(string), "http://api.test")
+}
+
+func startOf() map[string]interface{} {
+	return map[string]interface{}{"id": uuid.New(), "started_at": time.Now().UTC()}
+}
+
+func assertPaused(k *ppkit.Kit, owner, guest *ppkit.Family, id, media string, why string) {
+	res := k.Do(guest, "GET", "/pp/shares/"+id+"/snapshot", nil)
+	assert.Equal(k.T, http.StatusGone, res.Code, why)
+	assert.Equal(k.T, "SHARE_PAUSED", res.ErrCode(), why)
+	assert.Equal(k.T, http.StatusNotFound, k.Req("GET", media, "", nil).Code, why)
+	assert.Equal(k.T, http.StatusGone, k.Do(guest, "POST", "/pp/shares/"+id+"/plays", startOf()).Code, why)
+	received := k.Do(guest, "GET", "/pp/shares/received", nil).Want(http.StatusOK).List()
+	assert.Equal(k.T, true, received[0].(map[string]interface{})["paused"], why)
+	assert.Equal(k.T, true, k.Do(owner, "GET", "/pp/shares/"+id, nil).Data()["paused"], why)
+}
+
+// stove puts an unsafe component next to the first clue.
+func stove(k *ppkit.Kit, owner *ppkit.Family, mapID uuid.UUID) {
+	doc, rev := k.Doc(owner, mapID)
+	ppkit.AddItem(doc, "dalam", "stove", "kompor", 3, 2)
+	k.SaveDoc(owner, mapID, rev, doc).Want(http.StatusOK)
+}
+
+func removeStove(k *ppkit.Kit, owner *ppkit.Family, mapID uuid.UUID) {
+	doc, rev := k.Doc(owner, mapID)
+	layer := ppkit.Layer(doc, "dalam")
+	var kept []interface{}
+	for _, it := range layer["items"].([]interface{}) {
+		if it.(map[string]interface{})["id"] != "stove" {
+			kept = append(kept, it)
+		}
+	}
+	layer["items"] = kept
+	k.SaveDoc(owner, mapID, rev, doc).Want(http.StatusOK)
+}
+
+// Guests must not keep playing a hunt the owner may no longer play.
+func TestPpShareIsPausedWhileHuntIsInvalid(t *testing.T) {
+	k := ppkit.New(t)
+	owner, guest, hunt, share := sharedWithGuest(k)
+	id := share["id"].(string)
+	media := voicePath(k, guest, id)
+
+	stove(k, owner, hunt.MapID)
+	require.Equal(t, "needs_review", k.HuntData(owner, hunt.ID)["status"])
+	assertPaused(k, owner, guest, id, media, "needs_review")
+
+	removeStove(k, owner, hunt.MapID)
+	assertPaused(k, owner, guest, id, media, "not ready again yet")
+	k.Ready(owner, hunt.ID).Want(http.StatusOK)
+	k.Do(guest, "GET", "/pp/shares/"+id+"/snapshot", nil).Want(http.StatusOK)
+	k.Req("GET", media, "", nil).Want(http.StatusOK)
+	assert.Equal(t, false, k.Do(owner, "GET", "/pp/shares/"+id, nil).Data()["paused"])
+}
+
+// Readying the hunt again does not revive a copy whose pins are still unsafe.
+func TestPpShareStaysPausedWhenItsOwnPinsAreUnsafe(t *testing.T) {
+	k := ppkit.New(t)
+	owner, guest, hunt, share := sharedWithGuest(k)
+	id := share["id"].(string)
+	media := voicePath(k, guest, id)
+
+	stove(k, owner, hunt.MapID)
+	clues := k.HuntData(owner, hunt.ID)["clues"].([]interface{})
+	var moved []map[string]interface{}
+	for i, c := range clues {
+		old := c.(map[string]interface{})
+		next := map[string]interface{}{}
+		for _, key := range []string{"id", "position", "is_treasure", "kind", "layer", "x", "y", "riddle_id", "text"} {
+			next[key] = old[key]
+		}
+		if i == 0 {
+			next["x"], next["y"] = 2, 6
+		}
+		moved = append(moved, next)
+	}
+	_, rev := k.Doc(owner, hunt.MapID)
+	k.SaveHunt(owner, hunt.ID, ppkit.HuntBody("Harta Karun", rev, ppkit.Ticked, moved)).Want(http.StatusOK)
+	k.Ready(owner, hunt.ID).Want(http.StatusOK)
+
+	assertPaused(k, owner, guest, id, media, "the shared pin is still beside the stove")
+
+	next := k.Share(owner, hunt.ID)
+	assert.Equal(t, false, next["paused"])
+}
+
+const lockMap = "SELECT id FROM pp_maps WHERE id = ? FOR UPDATE"
+
+// A map saved while the hunt is being readied must be the one it is judged by.
+func TestPpReadyHuntWaitsForMapSave(t *testing.T) {
+	k := ppkit.New(t)
+	owner := k.Family()
+	hunt := k.ReadyHunt(owner)
+	k.Exec("UPDATE pp_hunts SET status = 'draft' WHERE id = ?", hunt.ID)
+	var res *ppkit.Resp
+	early := whileLocked(k, lockMap, hunt.MapID, func(tx *gorm.DB) {
+		require.NoError(t, tx.Exec("UPDATE pp_maps SET rev = rev + 1 WHERE id = ?", hunt.MapID).Error)
+	}, func() { res = k.Ready(owner, hunt.ID) })
+	assert.False(t, early)
+	assert.Equal(t, http.StatusConflict, res.Code, "%s", res.Body)
+	assert.Equal(t, "draft", k.Str("SELECT status FROM pp_hunts WHERE id = ?", hunt.ID))
+}
+
+// The same for a pack publish, which may turn a component unsafe.
+func TestPpReadyHuntWaitsForPackPublish(t *testing.T) {
+	k := ppkit.New(t)
+	owner := k.Family()
+	hunt := k.ReadyHunt(owner)
+	early := whileLocked(k, "SELECT 'x' FROM pg_advisory_xact_lock(?)", 7_925_079, func(*gorm.DB) {},
+		func() { k.Ready(owner, hunt.ID) })
+	assert.False(t, early)
+}
+
+func TestPpRemovingFamilyCutsAccess(t *testing.T) {
+	k := ppkit.New(t)
+	owner, guest, _, share := sharedWithGuest(k)
+	id := share["id"].(string)
+	media := voicePath(k, guest, id)
+	link := k.Str("SELECT id FROM pp_family_links WHERE account_id = ?", owner.ID)
+
+	k.G(owner, "DELETE", "/pp/family-links/"+link, nil).Want(http.StatusNoContent)
+
+	k.Do(guest, "GET", "/pp/shares/"+id+"/snapshot", nil).Want(http.StatusNotFound)
+	k.Req("GET", media, "", nil).Want(http.StatusNotFound)
+	assert.Empty(t, k.Do(guest, "GET", "/pp/shares/received", nil).List())
+	// The code they still know does not let them ask again.
+	k.Lookup(guest, share["code"].(string)).Want(http.StatusNotFound)
+}
+
+// A guest who removes the family gives up their own access too.
+func TestPpGuestRemovingFamilyLeavesShares(t *testing.T) {
+	k := ppkit.New(t)
+	_, guest, _, share := sharedWithGuest(k)
+	id := share["id"].(string)
+	link := k.Str("SELECT id FROM pp_family_links WHERE account_id = ?", guest.ID)
+	k.G(guest, "DELETE", "/pp/family-links/"+link, nil).Want(http.StatusNoContent)
+	k.Do(guest, "GET", "/pp/shares/"+id+"/snapshot", nil).Want(http.StatusNotFound)
+	assert.Equal(t, "left", k.Str("SELECT status FROM pp_share_members WHERE share_id = ? AND guest_account = ?", id, guest.ID))
+}
+
+func TestPpGlobalLookupCap(t *testing.T) {
+	k := ppkit.New(t)
+	_, _, _, code := activeShare(k)
+	const key = "pp:lookupfail:global"
+	require.NoError(t, k.Redis.Set(key, "2999"))
+	k.Redis.SetTTL(key, 30*time.Minute)
+	value := func(key string) string { v, _ := k.Redis.Get(key); return v }
+
+	k.Lookup(k.Family(), code).Want(http.StatusOK)
+	assert.Equal(t, "2999", value(key), "a good code costs nothing")
+	k.Lookup(k.Family(), otherCode(code)).Want(http.StatusNotFound)
+
+	late := k.Family()
+	for i := 0; i < 2; i++ {
+		res := k.Lookup(late, code)
+		assert.Equal(t, http.StatusTooManyRequests, res.Code, "%s", res.Body)
+		assert.Equal(t, "CODE_LOCKED", res.ErrCode())
+		assert.NotEmpty(t, res.Header.Get("Retry-After"))
+	}
+	assert.Equal(t, "3000", value(key))
+	assert.Equal(t, "0", value("pp:lookupfail:"+late.ID.String()), "refused tries are not held against the account")
+	assert.False(t, k.Redis.Exists("pp:lookuplock:"+late.ID.String()))
+
+	k.Redis.FastForward(31 * time.Minute)
+	k.Lookup(late, code).Want(http.StatusOK)
+}
+
+// The stored notification never names the other family, so nothing of a
+// deleted account stays in someone else's inbox.
+func TestPpStoredNotificationOmitsFamilyLabel(t *testing.T) {
+	k := ppkit.New(t)
+	owner, _, _, code := activeShare(k)
+	guest := k.Family()
+	k.Join(guest, code, "Keluarga Rahasia")
+	require.NoError(t, services.NewAccountDeletionService(k.DB).DeleteAccount(guest.ID))
+	body := k.Str("SELECT title || ' ' || body FROM notifications WHERE user_id = ? AND type = 'pp_join_request'", owner.ID)
+	assert.Contains(t, body, "ingin memainkan Harta Karun")
+	assert.NotContains(t, body, "Rahasia")
 }
