@@ -17,6 +17,7 @@ const (
 	MaxBaseSVGBytes      = 81920
 	maxSVGElements       = 2000
 	maxSVGDepth          = 20
+	maxSVGUses           = 50
 
 	svgNS   = "http://www.w3.org/2000/svg"
 	xlinkNS = "http://www.w3.org/1999/xlink"
@@ -77,6 +78,7 @@ func CheckSVG(data []byte, maxBytes int) error {
 	dec.Strict = true
 	dec.Entity = map[string]string{}
 	elements, depth, roots := 0, 0, 0
+	uses := &useGraph{holds: map[string]bool{}}
 	first := true
 	for {
 		tok, err := dec.Token()
@@ -123,14 +125,66 @@ func CheckSVG(data []byte, maxBytes int) error {
 			if depth == 1 && !hasViewBox(t) {
 				return svgErr("no_viewbox")
 			}
+			uses.open(t)
+			if uses.count > maxSVGUses {
+				return svgErr("too_many_uses")
+			}
 		case xml.EndElement:
 			depth--
+			uses.close()
 		}
 	}
 	if roots != 1 || depth != 0 {
 		return svgErr("not_svg")
 	}
+	if uses.nested() {
+		return svgErr("use_nested")
+	}
 	return nil
+}
+
+// useGraph finds <use> chains. A use of something that holds another use
+// multiplies at every level, so a few hundred bytes could draw billions of
+// shapes on a child's phone (or loop for ever).
+type useGraph struct {
+	count   int
+	stack   []string        // id of each open element, "" without one
+	holds   map[string]bool // ids that are, or contain, a use
+	targets []string
+}
+
+func (g *useGraph) open(t xml.StartElement) {
+	id, target := "", ""
+	for _, a := range t.Attr {
+		switch {
+		case a.Name.Local == "id" && a.Name.Space == "":
+			id = a.Value
+		case a.Name.Local == "href":
+			target = strings.TrimPrefix(a.Value, "#")
+		}
+	}
+	g.stack = append(g.stack, id)
+	if t.Name.Local != "use" {
+		return
+	}
+	g.count++
+	g.targets = append(g.targets, target)
+	for _, holder := range g.stack {
+		if holder != "" {
+			g.holds[holder] = true
+		}
+	}
+}
+
+func (g *useGraph) close() { g.stack = g.stack[:len(g.stack)-1] }
+
+func (g *useGraph) nested() bool {
+	for _, target := range g.targets {
+		if g.holds[target] {
+			return true
+		}
+	}
+	return false
 }
 
 func checkAttributes(t xml.StartElement) error {
