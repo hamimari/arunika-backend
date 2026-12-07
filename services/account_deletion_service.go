@@ -3,6 +3,7 @@ package services
 import (
 	"arunika_backend/models"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"fmt"
 
@@ -38,6 +39,13 @@ func (s *AccountDeletionService) DeleteAccount(userID uuid.UUID) error {
 		var childIDs []uuid.UUID
 		if err := tx.Model(&models.Children{}).Where("parent_id = ?", userID).Pluck("id", &childIDs).Error; err != nil {
 			return fmt.Errorf("list children: %w", err)
+		}
+
+		// Peta Petualangan, before the children its maps and plays point at.
+		for _, query := range ppDeletionSQL {
+			if err := tx.Exec(query, sql.Named("user", userID)).Error; err != nil {
+				return fmt.Errorf("delete peta petualangan data: %w", err)
+			}
 		}
 
 		if len(childIDs) > 0 {
@@ -159,6 +167,28 @@ func (s *AccountDeletionService) DeleteAccount(userID uuid.UUID) error {
 			"email_verified_at": nil,
 		}).Error
 	})
+}
+
+// ppDeletionSQL removes an account's Peta Petualangan data. Recordings are
+// queued first; the blob job deletes the objects after the commit. Order
+// follows the foreign keys.
+var ppDeletionSQL = []string{
+	`INSERT INTO pp_blob_deletions (store, key)
+		SELECT 'private', c.voice_key FROM pp_clues c JOIN pp_hunts h ON h.id = c.hunt_id
+		WHERE h.account_id = @user AND c.voice_key IS NOT NULL`,
+	`INSERT INTO pp_blob_deletions (store, key)
+		SELECT 'private', v.voice_key FROM pp_share_voices v JOIN pp_shares s ON s.id = v.share_id
+		WHERE s.owner_account = @user`,
+	`DELETE FROM pp_clue_holds WHERE share_id IN (SELECT id FROM pp_shares WHERE owner_account = @user)`,
+	`DELETE FROM pp_share_voices WHERE share_id IN (SELECT id FROM pp_shares WHERE owner_account = @user)`,
+	`DELETE FROM pp_share_members WHERE share_id IN (SELECT id FROM pp_shares WHERE owner_account = @user)`,
+	`DELETE FROM pp_shares WHERE owner_account = @user`,
+	`DELETE FROM pp_share_members WHERE guest_account = @user`,
+	`DELETE FROM pp_family_links WHERE account_id = @user OR peer_account_id = @user`,
+	`DELETE FROM pp_plays WHERE player_account = @user`,
+	`DELETE FROM pp_clues WHERE hunt_id IN (SELECT id FROM pp_hunts WHERE account_id = @user)`,
+	`DELETE FROM pp_hunts WHERE account_id = @user`,
+	`DELETE FROM pp_maps WHERE account_id = @user`,
 }
 
 // randomPlaceholderEmail returns a unique, unreachable address so the

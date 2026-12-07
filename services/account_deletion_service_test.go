@@ -31,6 +31,17 @@ func TestAccountDeletionService_DeleteAccount_Success(t *testing.T) {
 		WithArgs(userID.String()).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(childID))
 
+	// Peta Petualangan: recordings queued, then rows, before the children.
+	for _, statement := range []string{
+		`INSERT INTO pp_blob_deletions (store, key)`, `INSERT INTO pp_blob_deletions (store, key)`,
+		`DELETE FROM pp_clue_holds`, `DELETE FROM pp_share_voices`, `DELETE FROM pp_share_members`,
+		`DELETE FROM pp_shares WHERE owner_account`, `DELETE FROM pp_share_members WHERE guest_account`,
+		`DELETE FROM pp_family_links`, `DELETE FROM pp_plays WHERE player_account`,
+		`DELETE FROM pp_clues`, `DELETE FROM pp_hunts WHERE account_id`, `DELETE FROM pp_maps WHERE account_id`,
+	} {
+		mock.ExpectExec(regexp.QuoteMeta(statement)).WillReturnResult(sqlmock.NewResult(0, 0))
+	}
+
 	// Momen Tumbuh, by child.
 	for _, table := range []string{"momen_reminder_log", "momen_child_settings", "momen_records"} {
 		mock.ExpectExec(regexp.QuoteMeta(`DELETE FROM ` + table + ` WHERE child_id IN ($1)`)).
