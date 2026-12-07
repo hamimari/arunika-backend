@@ -63,6 +63,10 @@ type ServiceRegistry struct {
 	GoogleAuthService      *services.GoogleAuthService
 	LoginMethodsService    *services.LoginMethodsService
 	AuthEventService       *services.AuthEventService
+	ParentGateService      *services.ParentGateService
+	PpService              *services.PpService
+	PpAdminService         *services.PpAdminService
+	PpJobs                 *services.PpJobs
 	// MediaLocalDir is set when media are stored on local disk (dev, e2e)
 	// and served by the API under /media.
 	MediaLocalDir string
@@ -98,7 +102,22 @@ func NewServiceRegistry(db *gorm.DB, redis *redis.Client) *ServiceRegistry {
 	bhSvc := services.NewBhService(db, redis, assetSvc, entitlementSvc, services.VisionClassifierFromEnv())
 	reportSvc := services.NewReportService(db, redis, entitlementSvc, bhSvc, featureFlagSvc, notificationSvc)
 	momenContentSvc := services.NewMomenContentService(db, redis, assetSvc)
+	privateStore := storage.MustNewPrivate(storage.PrivateConfigFromEnv())
+	ppDeps := services.PpDeps{
+		DB: db, Redis: redis, Private: privateStore, Public: store, Entitlement: entitlementSvc,
+		Assets: assetSvc, Audit: auditSvc, Notify: notificationSvc,
+		// No speech-to-text yet: shared recordings wait for a moderator.
+		Transcriber: services.NoTranscriber{}, BaseURL: os.Getenv("APP_DOMAIN"),
+	}
+	var ppJobs *services.PpJobs
+	if db != nil {
+		ppJobs = services.NewPpJobs(db, privateStore)
+	}
 	return &ServiceRegistry{
+		ParentGateService:      services.NewParentGateService(redis),
+		PpService:              services.NewPpService(ppDeps),
+		PpAdminService:         services.NewPpAdminService(ppDeps),
+		PpJobs:                 ppJobs,
 		MomenDeviceService:     services.NewMomenDeviceService(db),
 		MomenRecordService:     services.NewMomenRecordService(db),
 		MomenLetterService:     services.NewMomenLetterService(db),

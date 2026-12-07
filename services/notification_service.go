@@ -45,6 +45,8 @@ type PushMessage struct {
 	// AndroidChannelID selects the app's Android notification channel;
 	// empty uses the app's default channel.
 	AndroidChannelID string
+	// dataOnly sends no visible notification.
+	dataOnly bool
 }
 
 type NotificationService struct {
@@ -117,6 +119,11 @@ func (s *NotificationService) SendToUser(userID uuid.UUID, notifType string, msg
 // persisted — topic audiences include guests with no user row.
 func (s *NotificationService) SendToTopic(topic string, msg PushMessage) error {
 	return s.sendFCM(map[string]interface{}{"topic": topic}, msg)
+}
+
+// SendDataToTopic sends a silent message: data only, nothing is shown.
+func (s *NotificationService) SendDataToTopic(topic string, data map[string]string) error {
+	return s.sendFCM(map[string]interface{}{"topic": topic}, PushMessage{Data: data, dataOnly: true})
 }
 
 // sendToToken pushes to one device, pruning the token if FCM reports it is no
@@ -288,6 +295,9 @@ func (s *NotificationService) sendFCM(target map[string]interface{}, msg PushMes
 	message := map[string]interface{}{
 		"notification": notification,
 		"android":      android,
+	}
+	if msg.dataOnly {
+		message = map[string]interface{}{"android": map[string]interface{}{"priority": "normal"}}
 	}
 	for k, v := range target {
 		message[k] = v

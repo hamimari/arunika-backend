@@ -11,10 +11,15 @@ import (
 // AccessLogMiddleware logs one line per request. It records only the URL
 // path, never the query string, because query strings carry credentials
 // (email verification and password reset tokens).
-func AccessLogMiddleware() gin.HandlerFunc {
+func AccessLogMiddleware(skip ...func(*gin.Context) bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := time.Now()
 		c.Next()
+		for _, s := range skip {
+			if s(c) {
+				return
+			}
+		}
 		slog.Info("request",
 			"method", c.Request.Method,
 			"path", c.Request.URL.Path,

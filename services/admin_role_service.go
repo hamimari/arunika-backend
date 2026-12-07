@@ -31,6 +31,32 @@ type AdminView struct {
 	ID    uuid.UUID `json:"id"`
 	Email string    `json:"email"`
 	Role  string    `json:"role"`
+	// FeatureRoles are the per-feature grants (V79), never null.
+	FeatureRoles []string `json:"feature_roles" gorm:"-"`
+}
+
+// withFeatureRoles fills FeatureRoles for the given admins.
+func withFeatureRoles(tx *gorm.DB, admins []AdminView) error {
+	if len(admins) == 0 {
+		return nil
+	}
+	ids := make([]uuid.UUID, len(admins))
+	for i := range admins {
+		ids[i] = admins[i].ID
+		admins[i].FeatureRoles = []string{}
+	}
+	var grants []models.AdminFeatureRole
+	if err := tx.Where("admin_id IN ?", ids).Order("role").Find(&grants).Error; err != nil {
+		return err
+	}
+	for _, g := range grants {
+		for i := range admins {
+			if admins[i].ID == g.AdminID {
+				admins[i].FeatureRoles = append(admins[i].FeatureRoles, g.Role)
+			}
+		}
+	}
+	return nil
 }
 
 func (s *AdminRoleService) List() ([]AdminView, error) {
@@ -38,7 +64,10 @@ func (s *AdminRoleService) List() ([]AdminView, error) {
 	err := s.db.Model(&models.AdminUser{}).
 		Where("is_deleted = false").Order("email ASC").
 		Select("id, email, role").Scan(&out).Error
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	return out, withFeatureRoles(s.db, out)
 }
 
 // SetRole changes targetID's role, by actorID.
@@ -81,5 +110,12 @@ func (s *AdminRoleService) SetRole(actorID, targetID uuid.UUID, role string) (*A
 		out = &AdminView{ID: admin.ID, Email: admin.Email, Role: role}
 		return nil
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	one := []AdminView{*out}
+	if err := withFeatureRoles(s.db, one); err != nil {
+		return nil, err
+	}
+	return &one[0], nil
 }

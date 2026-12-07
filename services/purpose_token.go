@@ -44,6 +44,13 @@ type purposeClaims struct {
 	GoogleSub string `json:"gsub,omitempty"`
 	Email     string `json:"email,omitempty"`
 	Name      string `json:"name,omitempty"`
+	// SID binds a parent-gate token to one session.
+	SID string `json:"sid,omitempty"`
+	// Key is the private object a media token serves.
+	Key string `json:"k,omitempty"`
+	// ShareID and Digest bind a share lookup token to one share and code.
+	ShareID string `json:"shr,omitempty"`
+	Digest  string `json:"dig,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -58,11 +65,14 @@ func purposeKey(purpose string) ([]byte, error) {
 }
 
 func signPurposeToken(purpose string, c purposeClaims, ttl time.Duration) (string, error) {
+	return signPurposeTokenAt(purpose, c, ttl, time.Now())
+}
+
+func signPurposeTokenAt(purpose string, c purposeClaims, ttl time.Duration, now time.Time) (string, error) {
 	key, err := purposeKey(purpose)
 	if err != nil {
 		return "", err
 	}
-	now := time.Now()
 	c.Purpose = purpose
 	c.ID = uuid.NewString()
 	c.IssuedAt = jwt.NewNumericDate(now)
@@ -71,6 +81,10 @@ func signPurposeToken(purpose string, c purposeClaims, ttl time.Duration) (strin
 }
 
 func parsePurposeToken(purpose, raw string) (*purposeClaims, error) {
+	return parsePurposeTokenAt(purpose, raw, time.Now)
+}
+
+func parsePurposeTokenAt(purpose, raw string, now func() time.Time) (*purposeClaims, error) {
 	if raw == "" {
 		return nil, ErrTicketInvalid
 	}
@@ -81,7 +95,7 @@ func parsePurposeToken(purpose, raw string) (*purposeClaims, error) {
 	c := &purposeClaims{}
 	token, err := jwt.ParseWithClaims(raw, c, func(*jwt.Token) (interface{}, error) {
 		return key, nil
-	}, jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired())
+	}, jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired(), jwt.WithTimeFunc(now))
 	if err != nil || !token.Valid || c.Purpose != purpose || c.ID == "" {
 		return nil, ErrTicketInvalid
 	}
