@@ -4,7 +4,10 @@ import (
 	_ "embed"
 	"encoding/json"
 	"regexp"
+	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Filter reasons, in byte order.
@@ -22,17 +25,45 @@ type filterWords struct {
 	Version      int      `json:"version"`
 	UnsafePlaces []string `json:"unsafe_places"`
 	Rude         []string `json:"rude"`
+	Fold         struct {
+		DigitRuns  [][3]any          `json:"digit_runs"`  // first code point (hex), its value, count
+		LetterRuns []string          `json:"letter_runs"` // code point (hex) of an "a" of 26
+		Chars      map[string]string `json:"chars"`
+	} `json:"fold"`
 }
 
 var (
 	unsafePlaces [][]string
 	rudeWords    [][]string
+	foldTable    = map[rune]string{}
 )
 
 func init() {
 	var w filterWords
 	if err := json.Unmarshal(filterWordsJSON, &w); err != nil {
 		panic("clue_filter_words.json: " + err.Error())
+	}
+	codePoint := func(hex string) rune {
+		n, err := strconv.ParseInt(hex, 16, 32)
+		if err != nil {
+			panic("clue_filter_words.json: " + err.Error())
+		}
+		return rune(n)
+	}
+	for _, run := range w.Fold.DigitRuns {
+		start := codePoint(run[0].(string))
+		for i := 0; i < int(run[2].(float64)); i++ {
+			foldTable[start+rune(i)] = strconv.Itoa(int(run[1].(float64)) + i)
+		}
+	}
+	for _, hex := range w.Fold.LetterRuns {
+		for i := rune(0); i < 26; i++ {
+			foldTable[codePoint(hex)+i] = string('a' + i)
+		}
+	}
+	for from, to := range w.Fold.Chars {
+		r, _ := utf8.DecodeRuneInString(from)
+		foldTable[r] = to
 	}
 	for _, e := range w.UnsafePlaces {
 		unsafePlaces = append(unsafePlaces, strings.Fields(Normalise(e)))
@@ -42,10 +73,28 @@ func init() {
 	}
 }
 
-// Normalise lowercases s, turns every character outside [a-z0-9] into a space
+// fold undoes disguises before any rule looks at the text: it drops invisible
+// and combining characters (categories Mn, Me, Cf), maps other digits and
+// look-alike letters by the table, then lowercases.
+func fold(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf) {
+			continue
+		}
+		if to, ok := foldTable[r]; ok {
+			b.WriteString(to)
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return strings.ToLower(b.String())
+}
+
+// Normalise folds and lowercases s, turns every character outside [a-z0-9] into a space
 // and collapses spaces.
 func Normalise(s string) string {
-	s = strings.ToLower(s)
+	s = fold(s)
 	var b strings.Builder
 	for _, r := range s {
 		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
@@ -58,7 +107,7 @@ func Normalise(s string) string {
 }
 
 var (
-	phoneSeparators = strings.NewReplacer(" ", "", "-", "", ".", "", "(", "", ")", "", "/", "")
+	phoneSeparators = regexp.MustCompile(`[^\p{L}\p{N}]+`)
 	mobilePattern   = regexp.MustCompile(`(^|[^0-9])(\+?62|0)8[0-9]{7,12}([^0-9]|$)`)
 	digitRun        = regexp.MustCompile(`[0-9]{7,}`)
 	addressPattern  = regexp.MustCompile(`(^| )(jl|jln|jalan|gg|gang|blok|no|nomor|rt|rw|kav|kavling|komplek|kompleks|perum|perumahan)( [a-z]+){0,3} [0-9]{1,4}( |$)`)
@@ -68,7 +117,7 @@ var (
 )
 
 func hasPhone(raw, n string) bool {
-	joined := phoneSeparators.Replace(raw)
+	joined := phoneSeparators.ReplaceAllString(fold(raw), "")
 	if mobilePattern.MatchString(joined) || digitRun.MatchString(joined) {
 		return true
 	}
@@ -142,7 +191,7 @@ var leet = map[rune]rune{'0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 
 // rudeForm undoes the usual disguises: leet digits, symbols, spaced and
 // repeated letters.
 func rudeForm(s string) string {
-	s = strings.NewReplacer("@", "a", "$", "s").Replace(strings.ToLower(s))
+	s = strings.NewReplacer("@", "a", "$", "s").Replace(fold(s))
 	s = Normalise(s)
 	var b strings.Builder
 	for _, r := range s {
