@@ -26,11 +26,11 @@ jobs:
     steps:
       # docker-compose.yml builds the backoffice from ../arunika-backoffice,
       # so both repos are checked out side by side under one workspace dir.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: arunika-backend
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: ${{ github.repository_owner }}/arunika-backoffice
           path: arunika-backoffice
