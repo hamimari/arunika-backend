@@ -310,6 +310,10 @@ All variables are required unless marked optional.
 | `MIDTRANS_CLIENT_KEY` | Midtrans client key | `SB-Mid-client-…` |
 | `MIDTRANS_BASE_URL` / `MIDTRANS_CORE_API_URL` | Midtrans Snap and Core API hosts (optional; default to the sandbox) | `https://app.midtrans.com` / `https://api.midtrans.com` |
 | `FIREBASE_SERVICE_ACCOUNT_JSON` | Firebase service account JSON (raw content or file path) | `{"type":"service_account",…}` |
+| `MEDIA_PRIVATE_DRIVER` | Store for family recordings: `local` (default) or `r2`. Production requires `r2` | `r2` |
+| `MEDIA_PRIVATE_LOCAL_DIR` | Directory for `local`, outside `MEDIA_LOCAL_DIR` (optional; `~/.arunika/private`) | `/var/lib/arunika/private` |
+| `MEDIA_PRIVATE_S3_BUCKET` | Bucket for `r2`. Must have **no public access** and differ from `MEDIA_S3_BUCKET` | `arunika-private` |
+| `MEDIA_PRIVATE_S3_ENDPOINT` / `_ACCESS_KEY_ID` / `_SECRET_ACCESS_KEY` | Optional; default to the `MEDIA_S3_*` values | |
 
 > **Fail-fast**: the application will refuse to start if any required variable is missing.
 > **Security**: never commit `.env` to version control.
