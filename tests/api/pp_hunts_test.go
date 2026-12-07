@@ -261,3 +261,78 @@ func TestPpRiddlesByComponentAndAge(t *testing.T) {
 	k.G(f, "PUT", "/pp/hunts/"+huntID.String(), ppkit.HuntBody("B", 1, ppkit.Ticked, clues), "If-Match", strconv.Itoa(rev)).
 		Want(http.StatusOK)
 }
+
+func TestPpReadyRefusesEachProblem(t *testing.T) {
+	k := ppkit.New(t)
+	f := k.Family()
+	k.Premium(f)
+	mapID := k.NewMap(f, "dalam_rumah")
+	huntID := k.NewHunt(f, mapID)
+	cases := map[string]func([]map[string]interface{}) []map[string]interface{}{
+		"TOO_FEW_CLUES": func(c []map[string]interface{}) []map[string]interface{} {
+			c[2]["position"] = 2
+			return []map[string]interface{}{c[0], c[2]}
+		},
+		"TREASURE_COUNT": func(c []map[string]interface{}) []map[string]interface{} {
+			c[2]["is_treasure"] = false
+			return c
+		},
+		"TREASURE_NOT_LAST": func(c []map[string]interface{}) []map[string]interface{} {
+			c[0]["is_treasure"], c[2]["is_treasure"] = true, false
+			return c
+		},
+		"BAD_POSITIONS": func(c []map[string]interface{}) []map[string]interface{} {
+			c[2]["position"] = 7
+			return c
+		},
+		"UNKNOWN_LAYER": func(c []map[string]interface{}) []map[string]interface{} {
+			c[0]["layer"] = "luar"
+			return c
+		},
+		"OUT_OF_BOUNDS": func(c []map[string]interface{}) []map[string]interface{} {
+			c[0]["x"] = 30
+			return c
+		},
+		"DUPLICATE_CELL": func(c []map[string]interface{}) []map[string]interface{} {
+			c[1]["x"], c[1]["y"] = c[0]["x"], c[0]["y"]
+			return c
+		},
+		"EMPTY_CLUE": func(c []map[string]interface{}) []map[string]interface{} {
+			c[0]["text"] = nil
+			return c
+		},
+		"UNSAFE_ROOM": func(c []map[string]interface{}) []map[string]interface{} {
+			c[0]["x"], c[0]["y"] = 3, 10
+			return c
+		},
+		"UNSAFE_NEAR": func(c []map[string]interface{}) []map[string]interface{} {
+			c[0]["x"], c[0]["y"] = 12, 9
+			return c
+		},
+	}
+	for code, change := range cases {
+		t.Run(code, func(t *testing.T) {
+			clues := change(ppkit.SafeClues())
+			rev := int(k.HuntData(f, huntID)["rev"].(float64))
+			res := k.G(f, "PUT", "/pp/hunts/"+huntID.String(), ppkit.HuntBody("A", 1, ppkit.Ticked, clues),
+				"If-Match", strconv.Itoa(rev))
+			// A list the table cannot store is refused outright.
+			if res.Code != http.StatusOK {
+				assert.Contains(t, []int{http.StatusBadRequest, http.StatusUnprocessableEntity}, res.Code)
+				return
+			}
+			ready := k.Ready(f, huntID).Want(http.StatusUnprocessableEntity)
+			assert.Contains(t, problemCodes(ready.JSON()["problems"]), code)
+		})
+	}
+
+	// crosses_door is the server's answer, never the client's.
+	clues := ppkit.SafeClues()
+	for _, c := range clues {
+		c["crosses_door"] = "door_palsu"
+	}
+	data := k.SaveHunt(f, huntID, ppkit.HuntBody("A", 1, ppkit.Ticked, clues)).Want(http.StatusOK).Data()
+	for _, c := range data["hunt"].(map[string]interface{})["clues"].([]interface{}) {
+		assert.Nil(t, c.(map[string]interface{})["crosses_door"])
+	}
+}

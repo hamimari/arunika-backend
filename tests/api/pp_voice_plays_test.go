@@ -75,7 +75,7 @@ func TestPpVoiceRejectsMp4(t *testing.T) {
 	hunt := k.ReadyHunt(f)
 	mp4 := append([]byte{0, 0, 0, 0x20, 'f', 't', 'y', 'p', 'M', '4', 'A', ' '}, make([]byte, 400)...)
 	for name, data := range map[string][]byte{
-		"mp4": mp4, "text": []byte("hello"), "empty": {}, "truncated": ppkit.ADTS(10)[:195],
+		"mp4": mp4, "mp3": append([]byte{0xFF, 0xFB, 0x90, 0x00}, make([]byte, 413)...), "text": []byte("hello"), "empty": {}, "truncated": ppkit.ADTS(10)[:195],
 		"trailing": append(ppkit.ADTS(10), "<script>"...),
 	} {
 		res := k.Voice(f, hunt.Clues[0], data).Want(http.StatusUnprocessableEntity)

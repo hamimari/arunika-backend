@@ -664,7 +664,7 @@ func (s *PpService) guarded(ctx context.Context, userID uuid.UUID, work func() e
 	if s.Redis == nil {
 		return limiterDown()
 	}
-	lockKey, failKey := "pp:codelock:"+userID.String(), "pp:codefail:"+userID.String()
+	lockKey, failKey := "pp:lookuplock:"+userID.String(), "pp:lookupfail:"+userID.String()
 	ttl, err := s.Redis.TTL(ctx, lockKey).Result()
 	if err != nil {
 		return limiterDown()

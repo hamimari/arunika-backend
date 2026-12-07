@@ -502,6 +502,9 @@ func TestAdminPpRiddleLiveNeedsVoice(t *testing.T) {
 		res := k.Req("POST", "/admin/pp/riddles", admin.Token, bad).Want(http.StatusUnprocessableEntity)
 		assert.Equal(t, field, res.JSON()["field"])
 	}
+	body["text"] = "Cari di bawah tangga ya"
+	res = k.Req("POST", "/admin/pp/riddles", admin.Token, body).Want(http.StatusUnprocessableEntity)
+	assert.Equal(t, "RIDDLE_TEXT_FLAGGED", res.ErrCode())
 	body["text"] = "Telepon 081234567890 ya"
 	res = k.Req("POST", "/admin/pp/riddles", admin.Token, body).Want(http.StatusUnprocessableEntity)
 	assert.Equal(t, "RIDDLE_TEXT_FLAGGED", res.ErrCode())
