@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -163,6 +164,15 @@ func (l *Local) Put(_ context.Context, key, _ string, data []byte) error {
 
 func (l *Local) URL(key string) string { return l.BaseURL + key }
 
+// Reader reads a public object back (the pack publisher re-checks artwork).
+type Reader interface {
+	Get(ctx context.Context, key string) ([]byte, error)
+}
+
+func (l *Local) Get(_ context.Context, key string) ([]byte, error) {
+	return (&LocalPrivate{Dir: l.Dir}).Get(context.Background(), key)
+}
+
 // R2 writes objects to an S3-compatible bucket.
 type R2 struct {
 	client  *s3.Client
@@ -183,3 +193,12 @@ func (r *R2) Put(ctx context.Context, key, contentType string, data []byte) erro
 }
 
 func (r *R2) URL(key string) string { return r.baseURL + key }
+
+func (r *R2) Get(ctx context.Context, key string) ([]byte, error) {
+	out, err := r.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(r.bucket), Key: aws.String(key)})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = out.Body.Close() }()
+	return io.ReadAll(io.LimitReader(out.Body, maxPrivateObject))
+}
