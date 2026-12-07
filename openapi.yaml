@@ -376,6 +376,10 @@ components:
         id: { type: string, format: uuid }
         email: { type: string }
         role: { type: string, enum: [editor, publisher] }
+        feature_roles:
+          type: array
+          description: Per-feature grants, never null.
+          items: { type: string, enum: [pp_content, pp_moderator] }
     GrowthError:
       type: object
       properties:
@@ -1002,6 +1006,255 @@ components:
           type: integer
           format: int64
           description: Gross value of the group in whole rupiah.
+    PpError:
+      type: object
+      required: [error, code]
+      properties:
+        error: { type: string }
+        code: { type: string }
+        field: { type: string }
+        reason: { type: string }
+        limit: { type: string }
+        flag: { type: string }
+        retry_after_s: { type: integer }
+        attempts_left: { type: integer }
+        problems: { type: array, items: { type: object } }
+        errors: { type: array, items: { type: object } }
+        reasons: { type: array, items: { type: string } }
+        server: { type: object }
+        map_rev: { type: integer }
+        unsafe_turned_on: { type: array, items: { type: object } }
+    PpMapDoc:
+      type: object
+      properties:
+        schema: { type: integer }
+        map_id: { type: string, format: uuid }
+        name: { type: string }
+        template: { type: string }
+        pack: { type: object }
+        grid: { type: object }
+        layers: { type: array, items: { type: object } }
+        doors: { type: array, items: { type: object } }
+        rev: { type: integer }
+    PpChecklist:
+      type: object
+      properties:
+        reachable: { type: boolean }
+        no_unsafe_places: { type: boolean }
+        door_adult: { type: boolean }
+        treat_hidden: { type: boolean }
+    PpProblem:
+      type: object
+      properties:
+        code: { type: string }
+        position: { type: [integer, 'null'] }
+        detail: { type: [string, 'null'] }
+    PpWarning:
+      type: object
+      properties:
+        code: { type: string, enum: [TEXT_FLAGGED, PIN_NEEDS_MOVE] }
+        position: { type: integer }
+        reasons: { type: array, items: { type: string } }
+    PpMapSummary:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        template: { type: string }
+        layers: { type: array, items: { type: string, enum: [dalam, luar] } }
+        rev: { type: integer }
+        pack_version: { type: integer }
+        counts: { type: object }
+        drawn_by: { type: object }
+        hunts: { type: object }
+        updated_at: { type: string, format: date-time }
+    PpMap:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        template: { type: string }
+        layers: { type: array, items: { type: string, enum: [dalam, luar] } }
+        rev: { type: integer }
+        pack_version: { type: integer }
+        counts: { type: object }
+        drawn_by: { type: object }
+        hunts: { type: object }
+        updated_at: { type: string, format: date-time }
+        doc: { $ref: '#/components/schemas/PpMapDoc' }
+        child_id: { type: [string, 'null'], format: uuid }
+    PpClueIn:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        position: { type: integer }
+        is_treasure: { type: boolean }
+        kind: { type: string, enum: [riddle] }
+        layer: { type: string, enum: [dalam, luar] }
+        x: { type: integer }
+        y: { type: integer }
+        riddle_id: { type: [string, 'null'], format: uuid }
+        text: { type: [string, 'null'] }
+    PpClue:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        position: { type: integer }
+        is_treasure: { type: boolean }
+        kind: { type: string, enum: [riddle] }
+        layer: { type: string, enum: [dalam, luar] }
+        x: { type: integer }
+        y: { type: integer }
+        riddle_id: { type: [string, 'null'], format: uuid }
+        text: { type: [string, 'null'] }
+        anchor_item: { type: [string, 'null'] }
+        room_id: { type: [string, 'null'] }
+        crosses_door: { type: [string, 'null'] }
+        needs_move: { type: boolean }
+        has_voice: { type: boolean }
+        voice_ms: { type: [integer, 'null'] }
+        voice_version: { type: integer }
+        riddle_text: { type: [string, 'null'] }
+        riddle_audio_url: { type: [string, 'null'] }
+    PpHunt:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        map_id: { type: string, format: uuid }
+        title: { type: string }
+        created_by: { type: string, enum: [parent, child] }
+        status: { type: string, enum: [draft, ready, needs_review, archived] }
+        checklist: { $ref: '#/components/schemas/PpChecklist' }
+        map_rev: { type: integer }
+        rev: { type: integer }
+        ready_at: { type: [string, 'null'], format: date-time }
+        updated_at: { type: string, format: date-time }
+        clues: { type: array, items: { $ref: '#/components/schemas/PpClue' } }
+    PpHuntSummary:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        map_id: { type: string, format: uuid }
+        title: { type: string }
+        created_by: { type: string, enum: [parent, child] }
+        status: { type: string, enum: [draft, ready, needs_review, archived] }
+        checklist: { $ref: '#/components/schemas/PpChecklist' }
+        map_rev: { type: integer }
+        rev: { type: integer }
+        ready_at: { type: [string, 'null'], format: date-time }
+        updated_at: { type: string, format: date-time }
+        clue_count: { type: integer }
+        layers_used: { type: array, items: { type: string, enum: [dalam, luar] } }
+    PpPreview:
+      type: object
+      properties:
+        title: { type: string }
+        from: { type: string }
+        clue_count: { type: integer }
+        map_name: { type: string }
+        layers: { type: array, items: { type: string, enum: [dalam, luar] } }
+    PpShareOwner:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        hunt_id: { type: string, format: uuid }
+        status: { type: string, enum: [pending_review, active, ended, revoked] }
+        show_nickname: { type: boolean }
+        nickname: { type: [string, 'null'] }
+        code: { type: [string, 'null'] }
+        code_expires_at: { type: [string, 'null'], format: date-time }
+        access_until: { type: [string, 'null'], format: date-time }
+        open_holds: { type: integer }
+        members: { type: array, items: { type: object, properties: { id: { type: string }, label: { type: string }, status: { type: string }, plays: { type: integer }, requested_at: { type: string } } } }
+        created_at: { type: string, format: date-time }
+    PpShareGuest:
+      type: object
+      properties:
+        share_id: { type: string, format: uuid }
+        member_id: { type: string, format: uuid }
+        status: { type: string }
+        preview: { $ref: '#/components/schemas/PpPreview' }
+        access_until: { type: [string, 'null'], format: date-time }
+    PpComponentInput:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        grp: { type: string }
+        app_tab: { type: string }
+        layer: { type: string, enum: [dalam, luar, keduanya] }
+        w: { type: integer }
+        h: { type: integer }
+        is_path: { type: boolean }
+        unsafe: { type: boolean }
+        blocking: { type: boolean }
+        rotatable: { type: boolean }
+        connects: { type: boolean }
+        links_layer: { type: boolean }
+        visible: { type: boolean }
+        sort: { type: integer }
+    PpComponent:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        grp: { type: string }
+        app_tab: { type: string }
+        layer: { type: string, enum: [dalam, luar, keduanya] }
+        w: { type: integer }
+        h: { type: integer }
+        is_path: { type: boolean }
+        unsafe: { type: boolean }
+        blocking: { type: boolean }
+        rotatable: { type: boolean }
+        connects: { type: boolean }
+        links_layer: { type: boolean }
+        visible: { type: boolean }
+        sort: { type: integer }
+        svg_url: { type: [string, 'null'] }
+        svg_bytes: { type: [integer, 'null'] }
+        used_in_maps: { type: integer }
+        in_pack: { type: [integer, 'null'] }
+        changed_since_pack: { type: boolean }
+    PpBase:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        kind: { type: string, enum: [inside, outside] }
+        svg_url: { type: [string, 'null'] }
+        svg_bytes: { type: [integer, 'null'] }
+    PpTemplate:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        layers: { type: array, items: { type: string, enum: [dalam, luar] } }
+        doc: { $ref: '#/components/schemas/PpMapDoc' }
+        premium: { type: boolean }
+        age_min: { type: [integer, 'null'] }
+        age_max: { type: [integer, 'null'] }
+        status: { type: string, enum: [draft, live, hidden] }
+        sort: { type: integer }
+    PpRiddleInput:
+      type: object
+      properties:
+        component_id: { type: string }
+        text: { type: string }
+        age_min: { type: integer }
+        age_max: { type: integer }
+        voice_asset_id: { type: [string, 'null'], format: uuid }
+        status: { type: string, enum: [draft, live, hidden] }
+    PpIdeaInput:
+      type: object
+      properties:
+        name: { type: string }
+        steps: { type: array, items: { type: object, properties: { component_id: { type: string }, layer: { type: string, enum: [dalam, luar] } } } }
+        age_min: { type: integer }
+        age_max: { type: integer }
+        premium: { type: boolean }
+        status: { type: string, enum: [draft, live, hidden] }
 paths:
   /cart:
     get:
@@ -6443,3 +6696,2652 @@ paths:
         "401": { description: Unauthorized }
         "404": { description: Not found }
         "409": { description: Conflict }
+  /parent-gate/challenge:
+    post:
+      tags: [peta-petualangan]
+      summary: 'Ask the parent gate question'
+      operationId: post_parent_gate_challenge
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, properties: {  } }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { challenge_id: { type: string }, question: { type: string }, expires_at: { type: string, format: date-time } } } } }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '503':
+          description: Unavailable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /parent-gate/verify:
+    post:
+      tags: [peta-petualangan]
+      summary: 'Answer the question for a 10 minute gate token'
+      operationId: post_parent_gate_verify
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [challenge_id, answer], additionalProperties: false, properties: { challenge_id: { type: string, format: uuid }, answer: { type: integer } } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { gate_token: { type: string }, expires_at: { type: string, format: date-time } } } } }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '410':
+          description: Gone
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '503':
+          description: Unavailable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/packs/latest:
+    get:
+      tags: [peta-petualangan]
+      summary: 'Latest component pack, data null before the first publish'
+      operationId: get_pp_packs_latest
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: [object, 'null'], properties: { version: { type: integer }, url: { type: string }, sha256: { type: string }, size_bytes: { type: integer }, published_at: { type: string } } } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/templates:
+    get:
+      tags: [peta-petualangan]
+      summary: 'Live map templates'
+      operationId: get_pp_templates
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: array, items: { type: object, properties: { id: { type: string }, name: { type: string }, description: { type: string }, layers: { type: array, items: { type: string } }, premium: { type: boolean }, locked: { type: boolean }, age_min: { type: [integer, 'null'] }, age_max: { type: [integer, 'null'] } } } } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/ideas:
+    get:
+      tags: [peta-petualangan]
+      summary: 'Live hunt ideas'
+      operationId: get_pp_ideas
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: array, items: { type: object, properties: { id: { type: string }, name: { type: string }, steps: { type: array, items: { type: object } }, age_min: { type: integer }, age_max: { type: integer }, premium: { type: boolean }, locked: { type: boolean } } } } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/riddles:
+    get:
+      tags: [peta-petualangan]
+      summary: 'Up to three live riddles of a component'
+      operationId: get_pp_riddles
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: component_id, in: query, required: true, schema: { type: string } }
+        - { name: age, in: query, required: false, schema: { type: integer } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: array, items: { type: object, properties: { id: { type: string }, component_id: { type: string }, text: { type: string }, age_min: { type: integer }, age_max: { type: integer }, audio_url: { type: [string, 'null'] } } } } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/maps:
+    get:
+      tags: [peta-petualangan]
+      summary: 'The caller''s maps and recently deleted ids'
+      operationId: get_pp_maps
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/PpMapSummary' } }, deleted: { type: array, items: { type: string, format: uuid } } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+    post:
+      tags: [peta-petualangan]
+      summary: 'Create a map; 200 repeats an id the caller already used'
+      operationId: post_pp_maps
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [id, template_id, name], additionalProperties: false, properties: { id: { type: string, format: uuid }, template_id: { type: string }, name: { type: string }, child_id: { type: [string, 'null'], format: uuid }, doc: { oneOf: [ { $ref: '#/components/schemas/PpMapDoc' }, { type: 'null' } ] } } }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: '#/components/schemas/PpMap' } } }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: '#/components/schemas/PpMap' } } }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '413':
+          description: Too large
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/maps/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [peta-petualangan]
+      summary: 'One map, with its revision as ETag'
+      operationId: get_pp_maps_id
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: '#/components/schemas/PpMap' } } }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+    put:
+      tags: [peta-petualangan]
+      summary: 'Replace the document (409 REV_CONFLICT carries server)'
+      operationId: put_pp_maps_id
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: If-Match, in: header, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [doc], additionalProperties: false, properties: { doc: { $ref: '#/components/schemas/PpMapDoc' } } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { rev: { type: integer }, updated_at: { type: string }, needs_review_hunts: { type: array, items: { type: string } } } } } }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '413':
+          description: Too large
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+    delete:
+      tags: [peta-petualangan]
+      summary: 'Delete a map, its hunts and recordings. Needs X-Parent-Gate'
+      operationId: delete_pp_maps_id
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Parent-Gate, in: header, required: true, schema: { type: string } }
+      responses:
+        '204': { description: No content }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/maps/{id}/hunts:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [peta-petualangan]
+      summary: 'Hunts of a map'
+      operationId: get_pp_maps_id_hunts
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/PpHuntSummary' } } } }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+    post:
+      tags: [peta-petualangan]
+      summary: 'Create a hunt. Needs X-Parent-Gate'
+      operationId: post_pp_maps_id_hunts
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Parent-Gate, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [id, title, created_by], additionalProperties: false, properties: { id: { type: string, format: uuid }, title: { type: string }, created_by: { type: string, enum: [parent, child] } } }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: '#/components/schemas/PpHunt' } } }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: '#/components/schemas/PpHunt' } } }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/hunts/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [peta-petualangan]
+      summary: 'One hunt with its clues'
+      operationId: get_pp_hunts_id
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: '#/components/schemas/PpHunt' } } }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+    put:
+      tags: [peta-petualangan]
+      summary: 'Replace title, checklist and clues; validator problems do not block. Needs X-Parent-Gate'
+      operationId: put_pp_hunts_id
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Parent-Gate, in: header, required: true, schema: { type: string } }
+        - { name: If-Match, in: header, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [title, map_rev, checklist, clues], additionalProperties: false, properties: { title: { type: string }, map_rev: { type: integer }, checklist: { $ref: '#/components/schemas/PpChecklist' }, clues: { type: array, items: { $ref: '#/components/schemas/PpClueIn' } } } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { hunt: { $ref: '#/components/schemas/PpHunt' }, problems: { type: array, items: { $ref: '#/components/schemas/PpProblem' } }, warnings: { type: array, items: { $ref: '#/components/schemas/PpWarning' } } } } } }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '413':
+          description: Too large
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+    delete:
+      tags: [peta-petualangan]
+      summary: 'Delete a hunt, revoking its shares. Needs X-Parent-Gate'
+      operationId: delete_pp_hunts_id
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Parent-Gate, in: header, required: true, schema: { type: string } }
+      responses:
+        '204': { description: No content }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/hunts/{id}/ready:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [peta-petualangan]
+      summary: 'Mark a hunt playable. Needs X-Parent-Gate'
+      operationId: post_pp_hunts_id_ready
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Parent-Gate, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [rev, map_rev], additionalProperties: false, properties: { rev: { type: integer }, map_rev: { type: integer } } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: '#/components/schemas/PpHunt' } } }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/clues/{id}/voice:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [peta-petualangan]
+      summary: 'Upload a recorded clue (ADTS AAC). Needs X-Parent-Gate'
+      operationId: post_pp_clues_id_voice
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Parent-Gate, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { type: object, required: [file], properties: { file: { type: string, format: binary } } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { clue_id: { type: string }, voice_ms: { type: integer }, voice_version: { type: integer } } } } }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '413':
+          description: Too large
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+    delete:
+      tags: [peta-petualangan]
+      summary: 'Delete a recording. Needs X-Parent-Gate'
+      operationId: delete_pp_clues_id_voice
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Parent-Gate, in: header, required: true, schema: { type: string } }
+      responses:
+        '204': { description: No content }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+    get:
+      tags: [peta-petualangan]
+      summary: 'Short-lived playback link'
+      operationId: get_pp_clues_id_voice
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { url: { type: string }, expires_at: { type: string, format: date-time } } } } }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/media/{token}:
+    parameters:
+      - { name: token, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [peta-petualangan]
+      summary: 'Recording bytes; the token is the credential'
+      operationId: get_pp_media_token
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            audio/aac:
+              schema: { type: string, format: binary }
+        '404': { description: Not found }
+        '429': { description: Too many requests }
+  /pp/hunts/{id}/plays:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [peta-petualangan]
+      summary: 'Start a play of an own ready hunt'
+      operationId: post_pp_hunts_id_plays
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [id, started_at], additionalProperties: false, properties: { id: { type: string, format: uuid }, child_id: { type: [string, 'null'], format: uuid }, started_at: { type: string, format: date-time } } }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { id: { type: string }, clue_count: { type: integer }, found: { type: integer } } } } }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { id: { type: string }, clue_count: { type: integer }, found: { type: integer } } } } }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/shares/{id}/plays:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [peta-petualangan]
+      summary: 'Start a play of a shared hunt'
+      operationId: post_pp_shares_id_plays
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [id, started_at], additionalProperties: false, properties: { id: { type: string, format: uuid }, child_id: { type: [string, 'null'], format: uuid }, started_at: { type: string, format: date-time } } }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { id: { type: string }, clue_count: { type: integer }, found: { type: integer } } } } }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { id: { type: string }, clue_count: { type: integer }, found: { type: integer } } } } }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '410':
+          description: Gone
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/plays/{id}/progress:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [peta-petualangan]
+      summary: 'Record progress; never decreases'
+      operationId: post_pp_plays_id_progress
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [found], additionalProperties: false, properties: { found: { type: integer }, at: { type: string, format: date-time } } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { found: { type: integer } } } } }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/plays/{id}/finish:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [peta-petualangan]
+      summary: 'Finish a play; the first finish wins'
+      operationId: post_pp_plays_id_finish
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [found, finished_at], additionalProperties: false, properties: { found: { type: integer }, finished_at: { type: string, format: date-time }, duration_s: { type: integer }, crossed_layers: { type: boolean } } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { trophy: { type: object, properties: { play_id: { type: string }, title: { type: string }, finished_at: { type: string }, number: { type: integer } } } } } } }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/trophies:
+    get:
+      tags: [peta-petualangan]
+      summary: 'Finished plays, newest first'
+      operationId: get_pp_trophies
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: array, items: { type: object, properties: { play_id: { type: string }, title: { type: string }, finished_at: { type: string }, child_id: { type: [string, 'null'] } } } } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/hunts/{id}/shares:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [peta-petualangan]
+      summary: 'Share a ready hunt. Needs X-Parent-Gate. Needs flag pp_sharing'
+      operationId: post_pp_hunts_id_shares
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Parent-Gate, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [show_nickname], additionalProperties: false, properties: { show_nickname: { type: boolean }, nickname: { type: [string, 'null'] } } }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: '#/components/schemas/PpShareOwner' } } }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '503':
+          description: Unavailable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/shares:
+    get:
+      tags: [peta-petualangan]
+      summary: 'Own shares. Needs flag pp_sharing'
+      operationId: get_pp_shares
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/PpShareOwner' } } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/shares/received:
+    get:
+      tags: [peta-petualangan]
+      summary: 'Shares sent to or requested by the caller. Needs flag pp_sharing'
+      operationId: get_pp_shares_received
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/PpShareGuest' } } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/shares/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [peta-petualangan]
+      summary: 'One own share. Needs flag pp_sharing'
+      operationId: get_pp_shares_id
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: '#/components/schemas/PpShareOwner' } } }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+    delete:
+      tags: [peta-petualangan]
+      summary: 'Revoke a share. Needs X-Parent-Gate. Needs flag pp_sharing'
+      operationId: delete_pp_shares_id
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Parent-Gate, in: header, required: true, schema: { type: string } }
+      responses:
+        '204': { description: No content }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/shares/{id}/code:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [peta-petualangan]
+      summary: 'New share code; the old one stops. Needs X-Parent-Gate. Needs flag pp_sharing'
+      operationId: post_pp_shares_id_code
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Parent-Gate, in: header, required: true, schema: { type: string } }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { code: { type: string }, code_expires_at: { type: string, format: date-time } } } } }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '503':
+          description: Unavailable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/shares/{id}/invites:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [peta-petualangan]
+      summary: 'Send to a linked family. Needs X-Parent-Gate. Needs flag pp_sharing'
+      operationId: post_pp_shares_id_invites
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Parent-Gate, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [link_id], additionalProperties: false, properties: { link_id: { type: string, format: uuid } } }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { member_id: { type: string }, status: { type: string } } } } }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '503':
+          description: Unavailable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/shares/{id}/members/{member_id}/approve:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - { name: member_id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [peta-petualangan]
+      summary: 'Approve a request. Needs X-Parent-Gate. Needs flag pp_sharing'
+      operationId: post_pp_shares_id_members_member_id_approve
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Parent-Gate, in: header, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { member_id: { type: string }, status: { type: string } } } } }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/shares/{id}/members/{member_id}/decline:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - { name: member_id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [peta-petualangan]
+      summary: 'Decline a request. Needs X-Parent-Gate. Needs flag pp_sharing'
+      operationId: post_pp_shares_id_members_member_id_decline
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Parent-Gate, in: header, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { member_id: { type: string }, status: { type: string } } } } }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/shares/lookup:
+    post:
+      tags: [peta-petualangan]
+      summary: 'Preview the share behind a code. Needs X-Parent-Gate. Needs flag pp_sharing'
+      operationId: post_pp_shares_lookup
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Parent-Gate, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [code], additionalProperties: false, properties: { code: { type: string, pattern: '^[0-9]{6}$' } } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { lookup_token: { type: string }, preview: { $ref: '#/components/schemas/PpPreview' } } } } }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '503':
+          description: Unavailable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/shares/join:
+    post:
+      tags: [peta-petualangan]
+      summary: 'Ask to join. Needs X-Parent-Gate. Needs flag pp_sharing'
+      operationId: post_pp_shares_join
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Parent-Gate, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [lookup_token, family_label], additionalProperties: false, properties: { lookup_token: { type: string }, family_label: { type: string } } }
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: '#/components/schemas/PpShareGuest' } } }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '503':
+          description: Unavailable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/shares/{id}/accept:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [peta-petualangan]
+      summary: 'Accept an invitation. Needs X-Parent-Gate. Needs flag pp_sharing'
+      operationId: post_pp_shares_id_accept
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Parent-Gate, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [family_label], additionalProperties: false, properties: { family_label: { type: string } } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: '#/components/schemas/PpShareGuest' } } }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '410':
+          description: Gone
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '503':
+          description: Unavailable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/shares/{id}/leave:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [peta-petualangan]
+      summary: 'Leave a share. Needs flag pp_sharing'
+      operationId: post_pp_shares_id_leave
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { description: No content }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/shares/{id}/snapshot:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [peta-petualangan]
+      summary: 'The shared hunt, for an approved guest. Needs flag pp_sharing'
+      operationId: get_pp_shares_id_snapshot
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { share_id: { type: string }, access_until: { type: string }, snapshot: { type: object, properties: { schema: { type: integer }, title: { type: string }, from: { type: string }, map: { type: object }, clues: { type: array, items: { type: object } }, clue_count: { type: integer } } } } } } }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '410':
+          description: Gone
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/family-links:
+    get:
+      tags: [peta-petualangan]
+      summary: 'Families played with before. Needs flag pp_sharing'
+      operationId: get_pp_family_links
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: array, items: { type: object, properties: { id: { type: string }, label: { type: string }, created_at: { type: string } } } } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /pp/family-links/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    delete:
+      tags: [peta-petualangan]
+      summary: 'Forget a family, both directions. Needs X-Parent-Gate. Needs flag pp_sharing'
+      operationId: delete_pp_family_links_id
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: X-Parent-Gate, in: header, required: true, schema: { type: string } }
+      responses:
+        '204': { description: No content }
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /admin/me/feature-roles:
+    get:
+      tags: [admin]
+      summary: 'The caller''s feature roles (any admin)'
+      operationId: get_admin_me_feature_roles
+      security: [{ adminAuth: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { roles: { type: array, items: { type: string, enum: [pp_content, pp_moderator] } } } } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /admin/admins/{id}/feature-roles:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [admin]
+      summary: 'Replace an admin''s feature roles (publisher)'
+      operationId: put_admin_admins_id_feature_roles
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [roles], additionalProperties: false, properties: { roles: { type: array, items: { type: string, enum: [pp_content, pp_moderator] } } } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { id: { type: string }, roles: { type: array, items: { type: string, enum: [pp_content, pp_moderator] } } } } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /admin/pp/components:
+    get:
+      tags: [admin]
+      summary: 'Components (pp_content)'
+      operationId: get_admin_pp_components
+      security: [{ adminAuth: [] }]
+      parameters:
+        - { name: grp, in: query, required: false, schema: { type: string } }
+        - { name: page, in: query, required: false, schema: { type: integer } }
+        - { name: page_size, in: query, required: false, schema: { type: integer } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/PpComponent' } }, total: { type: integer } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+    post:
+      tags: [admin]
+      summary: 'Add a component (pp_content)'
+      operationId: post_admin_pp_components
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PpComponentInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: '#/components/schemas/PpComponent' } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /admin/pp/components/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [admin]
+      summary: 'One component (pp_content)'
+      operationId: get_admin_pp_components_id
+      security: [{ adminAuth: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: '#/components/schemas/PpComponent' } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+    put:
+      tags: [admin]
+      summary: 'Edit a component; id is not editable (pp_content)'
+      operationId: put_admin_pp_components_id
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PpComponentInput' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: '#/components/schemas/PpComponent' } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /admin/pp/components/{id}/svg:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [admin]
+      summary: 'Upload artwork, at most 40 KiB (pp_content)'
+      operationId: post_admin_pp_components_id_svg
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { type: object, required: [file], properties: { file: { type: string, format: binary } } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { svg_url: { type: string }, svg_bytes: { type: integer }, svg_sha256: { type: string } } } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '413':
+          description: Too large
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /admin/pp/components/{id}/unsafe-impact:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [admin]
+      summary: 'Hunts with a pin next to it (pp_content)'
+      operationId: get_admin_pp_components_id_unsafe_impact
+      security: [{ adminAuth: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { hunts: { type: integer }, maps: { type: integer } } } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /admin/pp/bases:
+    get:
+      tags: [admin]
+      summary: 'Base artwork (pp_content)'
+      operationId: get_admin_pp_bases
+      security: [{ adminAuth: [] }]
+      parameters:
+        - { name: page, in: query, required: false, schema: { type: integer } }
+        - { name: page_size, in: query, required: false, schema: { type: integer } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/PpBase' } }, total: { type: integer } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+    post:
+      tags: [admin]
+      summary: 'Add a base (pp_content)'
+      operationId: post_admin_pp_bases
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [id, name, kind], additionalProperties: false, properties: { id: { type: string }, name: { type: string }, kind: { type: string, enum: [inside, outside] } } }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: '#/components/schemas/PpBase' } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /admin/pp/bases/{id}/svg:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [admin]
+      summary: 'Upload base artwork, at most 80 KiB (pp_content)'
+      operationId: post_admin_pp_bases_id_svg
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { type: object, required: [file], properties: { file: { type: string, format: binary } } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { svg_url: { type: string }, svg_bytes: { type: integer }, svg_sha256: { type: string } } } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '413':
+          description: Too large
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /admin/pp/packs:
+    get:
+      tags: [admin]
+      summary: 'Published packs (pp_content)'
+      operationId: get_admin_pp_packs
+      security: [{ adminAuth: [] }]
+      parameters:
+        - { name: page, in: query, required: false, schema: { type: integer } }
+        - { name: page_size, in: query, required: false, schema: { type: integer } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: array, items: { type: object, properties: { version: { type: integer }, size_bytes: { type: integer }, sha256: { type: string }, published_at: { type: string }, published_by_email: { type: string } } } }, total: { type: integer } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+    post:
+      tags: [admin]
+      summary: 'Publish the next pack (pp_content)'
+      operationId: post_admin_pp_packs
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, properties: { confirm_unsafe_changes: { type: boolean } } }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { version: { type: integer }, url: { type: string }, sha256: { type: string }, size_bytes: { type: integer }, hunts_marked_needs_review: { type: integer } } } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /admin/pp/packs/validate:
+    post:
+      tags: [admin]
+      summary: 'Dry run of a publish (pp_content)'
+      operationId: post_admin_pp_packs_validate
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, properties: {  } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { ok: { type: boolean }, errors: { type: array, items: { type: object, properties: { component_id: { type: string }, reason: { type: string, description: 'missing_svg, unreadable, unreadable_store, hash_mismatch, an SVG_INVALID reason, template:DOC_CODE, pack_too_large, too_many_entries' } } } }, size_bytes: { type: integer }, unsafe_turned_on: { type: array, items: { type: object, properties: { component_id: { type: string }, hunts: { type: integer } } } } } } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /admin/pp/riddles:
+    get:
+      tags: [admin]
+      summary: 'Riddles (pp_content)'
+      operationId: get_admin_pp_riddles
+      security: [{ adminAuth: [] }]
+      parameters:
+        - { name: component_id, in: query, required: false, schema: { type: string } }
+        - { name: status, in: query, required: false, schema: { type: string } }
+        - { name: age, in: query, required: false, schema: { type: integer } }
+        - { name: page, in: query, required: false, schema: { type: integer } }
+        - { name: page_size, in: query, required: false, schema: { type: integer } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: array, items: { type: object, properties: { id: { type: string }, component_id: { type: string }, component_name: { type: string }, text: { type: string }, age_min: { type: integer }, age_max: { type: integer }, voice_asset_id: { type: [string, 'null'] }, voice_url: { type: [string, 'null'] }, status: { type: string }, used_in_hunts: { type: integer } } } }, total: { type: integer } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+    post:
+      tags: [admin]
+      summary: 'Add a riddle (pp_content)'
+      operationId: post_admin_pp_riddles
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PpRiddleInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { id: { type: string }, component_id: { type: string }, component_name: { type: string }, text: { type: string }, age_min: { type: integer }, age_max: { type: integer }, voice_asset_id: { type: [string, 'null'] }, voice_url: { type: [string, 'null'] }, status: { type: string }, used_in_hunts: { type: integer } } } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /admin/pp/riddles/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [admin]
+      summary: 'Edit a riddle (pp_content)'
+      operationId: put_admin_pp_riddles_id
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PpRiddleInput' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { id: { type: string }, component_id: { type: string }, component_name: { type: string }, text: { type: string }, age_min: { type: integer }, age_max: { type: integer }, voice_asset_id: { type: [string, 'null'] }, voice_url: { type: [string, 'null'] }, status: { type: string }, used_in_hunts: { type: integer } } } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /admin/pp/templates:
+    get:
+      tags: [admin]
+      summary: 'Templates (pp_content)'
+      operationId: get_admin_pp_templates
+      security: [{ adminAuth: [] }]
+      parameters:
+        - { name: page, in: query, required: false, schema: { type: integer } }
+        - { name: page_size, in: query, required: false, schema: { type: integer } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/PpTemplate' } }, total: { type: integer } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+    post:
+      tags: [admin]
+      summary: 'Add a template (pp_content)'
+      operationId: post_admin_pp_templates
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PpTemplate' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: '#/components/schemas/PpTemplate' } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /admin/pp/templates/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [admin]
+      summary: 'Edit a template; the body id may be omitted (pp_content)'
+      operationId: put_admin_pp_templates_id
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PpTemplate' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: '#/components/schemas/PpTemplate' } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /admin/pp/ideas:
+    get:
+      tags: [admin]
+      summary: 'Hunt ideas (pp_content)'
+      operationId: get_admin_pp_ideas
+      security: [{ adminAuth: [] }]
+      parameters:
+        - { name: page, in: query, required: false, schema: { type: integer } }
+        - { name: page_size, in: query, required: false, schema: { type: integer } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: array, items: { type: object, properties: { id: { type: string }, name: { type: string }, steps: { type: array, items: { type: object } }, age_min: { type: integer }, age_max: { type: integer }, premium: { type: boolean }, status: { type: string } } } }, total: { type: integer } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+    post:
+      tags: [admin]
+      summary: 'Add a hunt idea (pp_content)'
+      operationId: post_admin_pp_ideas
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PpIdeaInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { id: { type: string }, name: { type: string }, steps: { type: array, items: { type: object } }, age_min: { type: integer }, age_max: { type: integer }, premium: { type: boolean }, status: { type: string } } } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /admin/pp/ideas/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [admin]
+      summary: 'Edit a hunt idea (pp_content)'
+      operationId: put_admin_pp_ideas_id
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PpIdeaInput' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { id: { type: string }, name: { type: string }, steps: { type: array, items: { type: object } }, age_min: { type: integer }, age_max: { type: integer }, premium: { type: boolean }, status: { type: string } } } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /admin/pp/stats:
+    get:
+      tags: [admin]
+      summary: 'Counts only (pp_content or pp_moderator)'
+      operationId: get_admin_pp_stats
+      security: [{ adminAuth: [] }]
+      parameters:
+        - { name: days, in: query, required: false, schema: { type: integer } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { codes_created: { type: number }, families_joined: { type: number }, requests_declined_pct: { type: number }, holds_auto: { type: number }, holds_open: { type: number }, maps_started: { type: number }, maps_with_hunt: { type: number }, hunts_ready: { type: number }, hunts_both_layers_pct: { type: number }, plays_started: { type: number }, plays_finished: { type: number }, median_play_minutes: { type: number }, playdate_codes_played_pct: { type: number } } } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /admin/pp/holds:
+    get:
+      tags: [admin]
+      summary: 'Held content, oldest first (pp_moderator)'
+      operationId: get_admin_pp_holds
+      security: [{ adminAuth: [] }]
+      parameters:
+        - { name: status, in: query, required: false, schema: { type: string } }
+        - { name: page, in: query, required: false, schema: { type: integer } }
+        - { name: page_size, in: query, required: false, schema: { type: integer } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: array, items: { type: object, properties: { id: { type: string }, share_id: { type: string }, hunt_title: { type: string }, field: { type: string, enum: [text, voice, title] }, reasons: { type: array, items: { type: string } }, created_at: { type: string }, status: { type: string } } } }, total: { type: integer } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /admin/pp/holds/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [admin]
+      summary: 'One held item; the read is audited (pp_moderator)'
+      operationId: get_admin_pp_holds_id
+      security: [{ adminAuth: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { id: { type: string }, field: { type: string }, reasons: { type: array, items: { type: string } }, text: { type: [string, 'null'] }, voice_url: { type: [string, 'null'] }, context: { type: object, properties: { position: { type: [integer, 'null'] }, layer: { type: [string, 'null'] }, room_name: { type: [string, 'null'] } } } } } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /admin/pp/media/{token}:
+    parameters:
+      - { name: token, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [admin]
+      summary: 'Held recording, for the admin the token was made for (pp_moderator)'
+      operationId: get_admin_pp_media_token
+      security: [{ adminAuth: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            audio/aac:
+              schema: { type: string, format: binary }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /admin/pp/holds/{id}/decide:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [admin]
+      summary: 'Allow or hide held content (pp_moderator)'
+      operationId: post_admin_pp_holds_id_decide
+      security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [decision], additionalProperties: false, properties: { decision: { type: string, enum: [allow, hide] } } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { id: { type: string }, status: { type: string }, share_status: { type: string } } } } }
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+        '422':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PpError' }
+  /media/pp/svg/{file}:
+    parameters:
+      - { name: file, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [peta-petualangan]
+      summary: 'Artwork from a local media store (development only)'
+      operationId: get_media_pp_svg_file
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            image/svg+xml:
+              schema: { type: string }
+        '404': { description: Not found }
+  /media/packs/komponen/{file}:
+    parameters:
+      - { name: file, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [peta-petualangan]
+      summary: 'Pack zip from a local media store (development only)'
+      operationId: get_media_packs_komponen_file
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        '404': { description: Not found }

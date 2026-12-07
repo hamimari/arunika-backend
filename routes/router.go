@@ -62,7 +62,9 @@ func trustedProxies(raw string) []string {
 }
 
 func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) *gin.Engine {
-	r := gin.Default()
+	// gin.Default, but the access log never records a media token.
+	r := gin.New()
+	r.Use(gin.LoggerWithConfig(gin.LoggerConfig{Skip: skipAccessLog}), gin.Recovery())
 
 	// Gin trusts every proxy by default, which made ClientIP — the key of
 	// every rate limit — come from the client-controlled X-Forwarded-For.
@@ -81,8 +83,8 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 	r.Use(cors.New(cors.Config{
 		AllowOrigins:     allowedOrigins(os.Getenv("CORS_ALLOWED_ORIGINS")),
 		AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"},
-		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization"},
-		ExposeHeaders:    []string{"Content-Length"},
+		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", middlewares.ParentGateHeader, "If-Match"},
+		ExposeHeaders:    []string{"Content-Length", "ETag", "Retry-After"},
 		AllowCredentials: false,
 		MaxAge:           12 * time.Hour,
 	}))
@@ -386,6 +388,11 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 	}
 
 	// ── Admin ─────────────────────────────────────────────────────────────────
+	registerPp(r, reg, rdb)
+	if dir := reg.MediaLocalDir; dir != "" {
+		registerPpMedia(r, dir)
+	}
+
 	adminAuthHandler := handlers.NewAdminAuthHandler(reg.AdminAuthService)
 	adminContentHandler := handlers.NewAdminContentHandler(reg.AdminContentService)
 	adminAnalyticsHandler := handlers.NewAdminAnalyticsHandler(reg.AdminAnalyticsService)
@@ -548,6 +555,8 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		admin.GET("/audit-log", adminRoles.AuditLog)
 		admin.GET("/admins", adminRoles.List)
 		admin.PATCH("/admins/:id/role", publisher, adminRoles.SetRole)
+
+		registerPpAdmin(admin, reg, rdb, db)
 
 		admin.GET("/feature-flags", featureFlagHandler.AdminList)
 		admin.PATCH("/feature-flags/:key", featureFlagHandler.AdminToggle)

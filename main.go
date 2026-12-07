@@ -53,6 +53,7 @@ func main() {
 	startBhMastery(svcRegistry.BhService)
 	startReportJobs(svcRegistry.ReportService)
 	startMomenJobs(svcRegistry)
+	startPpJobs(svcRegistry.PpJobs)
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -229,6 +230,15 @@ func startMomenJobs(reg *registry.ServiceRegistry) {
 	}()
 }
 
+// startPpJobs ends expired shares and deletes queued recordings.
+func startPpJobs(jobs *services.PpJobs) {
+	go func() {
+		for range time.Tick(5 * time.Minute) {
+			jobs.RunOnce(context.Background(), time.Now())
+		}
+	}()
+}
+
 // startAuthEventPrune deletes sign-in history older than 90 days, once at
 // startup and then daily.
 func startAuthEventPrune(es *services.AuthEventService) {
@@ -352,6 +362,10 @@ func validateEnv() {
 
 	// Media uploads: production must store on R2 behind a custom domain.
 	if err := storage.ConfigFromEnv().Validate(); err != nil {
+		log.Fatalf("aborting: %v", err)
+	}
+	// Recordings of families must never land in the public bucket.
+	if err := storage.PrivateConfigFromEnv().Validate(); err != nil {
 		log.Fatalf("aborting: %v", err)
 	}
 
