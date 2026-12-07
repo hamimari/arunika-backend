@@ -282,7 +282,7 @@ func (s *PpService) CreateMap(userID uuid.UUID, in PpMapCreate) (view *PpMapView
 	}
 	err = s.db.Transaction(func(tx *gorm.DB) error {
 		// Serialises concurrent creates, so the free limit holds.
-		var parent uuid.UUID
+		var parent string
 		if err := tx.Raw("SELECT id FROM parents WHERE id = ? FOR UPDATE", userID).Scan(&parent).Error; err != nil {
 			return err
 		}
