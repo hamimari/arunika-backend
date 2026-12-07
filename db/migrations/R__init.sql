@@ -1,6 +1,10 @@
-TRUNCATE TABLE children RESTART IDENTITY CASCADE;
-TRUNCATE TABLE parents RESTART IDENTITY CASCADE;
-TRUNCATE TABLE animals CASCADE;
+-- Demo seed data. Every statement is idempotent (ON CONFLICT ... DO NOTHING).
+--
+-- This file used to open with TRUNCATE ... CASCADE on parents, children and
+-- animals. Flyway re-runs a repeatable migration whenever its checksum
+-- changes, so editing this file on a live database would have wiped every
+-- user and, through the cascade, their children, orders and progress. Never
+-- put destructive statements in a repeatable migration.
 
 -- Insert Parents
 INSERT INTO parents (id, name, phone_number, email_address, password, address, city)
@@ -22,13 +26,7 @@ values
     ('830d1532-e51a-41c7-8f2f-b841883e5e1c', 'Truck', '3D', '/ar/cards/830d1532-e51a-41c7-8f2f-b841883e5e1c', '', now())
 ON CONFLICT (id) DO NOTHING;
 
-insert into categories(id, name, image_url, created_at, updated_at, is_deleted)
-values
-    ('4d1bd9b0-c147-40ef-ada3-4fe0b051d149', 'Numbers', 'https://storage.googleapis.com/a1aa/image/KTco9PlO4VnxwpIOmykV40oSaTChaGPp_g0n39XWZDs.jpg', now(), now(), false),
-    ('6c532f32-058b-4f88-8389-bc8f738dcecb', 'Shapes', 'https://storage.googleapis.com/a1aa/image/qSzsuL39YBR5CfR01URSfbRouZ7Q_2tImmwg-1eoKkI.jpg', now(), now(), false),
-    ('9335ff4b-5080-430f-be3e-7935375d2ae1', 'Vocab', 'https://storage.googleapis.com/a1aa/image/Vt4DLo0qLYSGDuRSmGEizcrwpaywqfa5vjg5z55fQ5c.jpg', now(), now(), false),
-    ('87cb06d3-48ef-49fb-8c5e-661fd55e1ba7', 'Dongeng', 'https://storage.googleapis.com/a1aa/image/hrtjK7BpRwCPJeq8wKrawJrq6dYsWJFSGknFf-ZeKxk.jpg', now(), now(), false)
-ON CONFLICT (id) DO NOTHING;
+-- The categories table is the Belajar menu, seeded by V70.
 
 
 INSERT INTO dongengs (id, title, age_start, age_ent, age_end, image_url, is_free, category_id)

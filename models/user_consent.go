@@ -14,6 +14,15 @@ const (
 	ConsentDocParental = "PARENTAL"
 )
 
+// Where a consent was given (user_consents.channel). Rows that predate the
+// column are labelled email_signup by its default.
+const (
+	ConsentChannelEmailSignup  = "email_signup"
+	ConsentChannelGoogleSignup = "google_signup"
+	ConsentChannelInvite       = "invite"
+	ConsentChannelInApp        = "in_app"
+)
+
 // UserConsent is one acceptance of one document version. Rows are only ever
 // appended, so the history of what was accepted and when is kept as evidence.
 type UserConsent struct {
@@ -24,6 +33,9 @@ type UserConsent struct {
 	AcceptedAt time.Time `gorm:"column:accepted_at;not null;autoCreateTime"      json:"accepted_at"`
 	IPAddress  string    `gorm:"column:ip_address"                               json:"-"`
 	UserAgent  string    `gorm:"column:user_agent"                               json:"-"`
+	// Channel is omitted from the INSERT when empty (GORM skips zero values
+	// of fields with a default), so the column default applies.
+	Channel string `gorm:"column:channel;default:email_signup" json:"channel"`
 }
 
 func (UserConsent) TableName() string { return "user_consents" }

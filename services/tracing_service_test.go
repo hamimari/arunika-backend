@@ -60,6 +60,8 @@ func TestTracingSaveProgress_Pass_AwardsBadge(t *testing.T) {
 	itemID := uuid.New()
 
 	// Outer transaction (s.db.Transaction)
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT count(*) FROM "children"`)).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 	mock.ExpectBegin()
 
 	// INSERT tracing_progress — GORM columns: user_id, child_id, item_id, score, passed, created_at
@@ -102,6 +104,8 @@ func TestTracingSaveProgress_Fail_NoBadgeCheck(t *testing.T) {
 	childID := uuid.New()
 	itemID := uuid.New()
 
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT count(*) FROM "children"`)).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 	mock.ExpectBegin()
 	mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO "tracing_progress"`)).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
@@ -130,4 +134,15 @@ func TestGuidePathPoints_Valid(t *testing.T) {
 func TestGuidePathPoints_Invalid(t *testing.T) {
 	_, err := GuidePathPoints(`not json`)
 	assert.Error(t, err)
+}
+
+func TestTracingSaveProgress_ChildNotOwned(t *testing.T) {
+	db, mock := setupMockDB(t)
+	svc := NewTracingService(db)
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT count(*) FROM "children"`)).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+
+	_, err := svc.SaveProgress(uuid.New(), SaveTracingProgressRequest{ItemID: uuid.New(), Score: 80, Passed: true, ChildID: uuid.New()})
+	assert.ErrorIs(t, err, ErrChildNotFound)
+	assert.NoError(t, mock.ExpectationsWereMet())
 }

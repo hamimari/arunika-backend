@@ -57,6 +57,12 @@ func DeleteEmailVerificationTokensForUser(db *gorm.DB, userID uuid.UUID) error {
 }
 
 // MarkEmailVerified records that the user has proven control of their address.
+// MarkEmailVerified records proven control of the address: both the flag
+// that gates password reset and the timestamp that permits automatic Google
+// linking (see Parent.EmailVerifiedAt).
 func MarkEmailVerified(db *gorm.DB, userID uuid.UUID) error {
-	return db.Model(&Parent{}).Where("id = ?", userID).Update("email_verified", true).Error
+	return db.Model(&Parent{}).Where("id = ?", userID).Updates(map[string]interface{}{
+		"email_verified":    true,
+		"email_verified_at": time.Now(),
+	}).Error
 }

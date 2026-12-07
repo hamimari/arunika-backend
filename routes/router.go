@@ -3,9 +3,12 @@ package routes
 import (
 	"arunika_backend/handlers"
 	"arunika_backend/middlewares"
+	"arunika_backend/models"
 	"arunika_backend/registry"
+	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -30,13 +33,51 @@ func allowedOrigins(raw string) []string {
 	return origins
 }
 
+// defaultTrustedProxies are the hops allowed to set X-Forwarded-For when
+// TRUSTED_PROXIES is unset: loopback and the private ranges Docker bridge
+// networks use, which is where Caddy reaches the app from. A request from
+// any other address is keyed by its own address, whatever headers it sends.
+var defaultTrustedProxies = []string{
+	"127.0.0.1/32", "::1/128",
+	"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+}
+
+// trustedProxies parses TRUSTED_PROXIES (comma-separated IPs or CIDRs). The
+// value "none" trusts no proxy, so ClientIP is always the socket address.
+func trustedProxies(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return defaultTrustedProxies
+	}
+	if strings.EqualFold(raw, "none") {
+		return nil
+	}
+	var out []string
+	for _, p := range strings.Split(raw, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) *gin.Engine {
-	r := gin.Default()
+	r := gin.New()
+	r.Use(gin.Recovery(), middlewares.AccessLogMiddleware())
+
+	// Gin trusts every proxy by default, which made ClientIP — the key of
+	// every rate limit — come from the client-controlled X-Forwarded-For.
+	if err := r.SetTrustedProxies(trustedProxies(os.Getenv("TRUSTED_PROXIES"))); err != nil {
+		panic(fmt.Sprintf("invalid TRUSTED_PROXIES: %v", err))
+	}
+	r.RemoteIPHeaders = []string{"X-Forwarded-For"}
 
 	// Outermost middleware: panic recovery → consistent JSON errors
 	r.Use(middlewares.ErrorMiddleware())
 	// Security headers on every response
 	r.Use(middlewares.SecurityHeadersMiddleware())
+	// Global 1 MB request-body cap. Admin asset upload enforces its own cap.
+	r.Use(middlewares.MaxBodyMiddleware(1<<20, "/admin/assets"))
 
 	// CORS — only browsers enforce it (the mobile app sends no Origin), so in
 	// production CORS_ALLOWED_ORIGINS lists the backoffice and landing sites.
@@ -54,12 +95,19 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
 
-	authHandler := handlers.NewAuthHandler(reg.AuthService)
+	authHandler := handlers.NewAuthHandler(reg.AuthService).WithAuthEvents(reg.AuthEventService)
+	googleAuthHandler := handlers.NewGoogleAuthHandler(reg.GoogleAuthService)
+	loginMethodsHandler := handlers.NewLoginMethodsHandler(reg.LoginMethodsService)
 	auth := r.Group("/auth")
 	{
-		auth.POST("/login", authHandler.Login)
-		auth.POST("/signup", authHandler.SignUp)
-		auth.GET("/check-availability", authHandler.CheckAvailability)
+		// Per-IP limits, generous enough for a carrier NAT. Repeated wrong
+		// passwords for one account are also locked out per email, whatever
+		// the IP (AuthService.ValidateCredentials).
+		auth.POST("/login", middlewares.RateLimitMiddleware(rdb, "login", 30, 15*time.Minute), authHandler.Login)
+		auth.POST("/signup", middlewares.RateLimitMiddleware(rdb, "signup", 10, time.Hour), authHandler.SignUp)
+		// Answers whether an email or phone is registered, so the limit is
+		// what keeps it from being used to enumerate accounts in bulk.
+		auth.GET("/check-availability", middlewares.RateLimitMiddleware(rdb, "check-availability", 30, 15*time.Minute), authHandler.CheckAvailability)
 		// No JWT middleware: an expired access token is exactly when a
 		// refresh is needed, and the refresh token in the body is the
 		// credential. Rate-limited so the endpoint can't be used to probe
@@ -78,6 +126,17 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 			middlewares.JWTAuthMiddleware(rdb),
 			middlewares.RateLimitMiddleware(rdb, "resend-verification", 5, 15*time.Minute),
 			authHandler.ResendVerification)
+
+		// Masuk dengan Google. Limits follow docs/rfc/masuk-dengan-google.md;
+		// the ticket endpoints are also single-use per ticket.
+		auth.POST("/google", middlewares.RateLimitMiddleware(rdb, "auth-google", 20, time.Minute), googleAuthHandler.SignIn)
+		auth.POST("/google/link", middlewares.RateLimitMiddleware(rdb, "auth-google-link", 5, 15*time.Minute), googleAuthHandler.Link)
+		auth.POST("/complete-signup", middlewares.RateLimitMiddleware(rdb, "complete-signup", 5, 15*time.Minute), googleAuthHandler.CompleteSignup)
+		// Wrong answers also lock re-auth per user after 5 tries.
+		auth.POST("/reauth",
+			middlewares.JWTAuthMiddleware(rdb),
+			middlewares.RateLimitMiddleware(rdb, "reauth", 20, 15*time.Minute),
+			loginMethodsHandler.Reauth)
 	}
 	r.POST("/forgot-password", middlewares.RateLimitMiddleware(rdb, "forgot-password", 5, 15*time.Minute), authHandler.ForgotPassword)
 	r.POST("/reset-password", middlewares.RateLimitMiddleware(rdb, "reset-password", 10, 15*time.Minute), authHandler.ResetPassword)
@@ -85,7 +144,8 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 	// path as the POST above, different HTTP method, no conflict.
 	r.GET("/reset-password", authHandler.ResetPasswordPage)
 
-	userHandler := handlers.NewUserHandler(reg.UserService, reg.AccountDeletionService, reg.AuthService).WithConsent(reg.ConsentService)
+	userHandler := handlers.NewUserHandler(reg.UserService, reg.AccountDeletionService, reg.AuthService).
+		WithConsent(reg.ConsentService).WithCart(reg.CartService).WithReauth(reg.LoginMethodsService)
 	user := r.Group("/user")
 	user.Use(middlewares.JWTAuthMiddleware(rdb))
 	{
@@ -93,6 +153,12 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		user.PUT("", userHandler.UpdateUser)
 		user.DELETE("/me", userHandler.DeleteAccount)
 		user.POST("/consent", userHandler.RecordConsent)
+
+		// Profil › Keamanan akun
+		user.GET("/login-methods", loginMethodsHandler.List)
+		user.POST("/login-methods/google", loginMethodsHandler.LinkGoogle)
+		user.DELETE("/login-methods/:provider", loginMethodsHandler.Unlink)
+		user.POST("/password", middlewares.RateLimitMiddleware(rdb, "set-password", 10, 15*time.Minute), loginMethodsHandler.SetPassword)
 	}
 
 	arHandler := handlers.NewArHandler(reg.ArService)
@@ -101,7 +167,8 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 	r.GET("/ar/categories", arHandler.GetCategories)
 
 	categoryHandler := handlers.NewCategoryHandler(reg.CategoryService)
-	r.GET("/categories", middlewares.JWTAuthMiddleware(rdb), categoryHandler.GetCategories)
+	// Public: guests see the Belajar hub too.
+	r.GET("/categories", categoryHandler.GetCategories)
 
 	dongengHandler := handlers.NewDongengHandler(reg.DongengService)
 	r.GET("/dongeng-categories", dongengHandler.GetCategories)
@@ -114,7 +181,7 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 	// Printable PDF — accessible to guests, but filtered to what the
 	// requester is entitled to (see PrintableCardHandler.GetPrintablePDF).
 	printableHandler := handlers.NewPrintableCardHandler(db, reg.ProductService, reg.EntitlementService)
-	r.GET("/ar/printable-pdf", middlewares.OptionalAuthMiddleware(rdb), printableHandler.GetPrintablePDF)
+	r.GET("/ar/printable-pdf", middlewares.OptionalAuthMiddleware(rdb), middlewares.RateLimitMiddleware(rdb, "printable-pdf", 10, time.Minute), printableHandler.GetPrintablePDF)
 
 	// ── Tracing ──────────────────────────────────────────────────────────────
 	tracingHandler := handlers.NewTracingHandler(reg.TracingService)
@@ -140,8 +207,12 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 
 	// ── Payment ──────────────────────────────────────────────────────────────
 	paymentHandler := handlers.NewPaymentHandler(reg.PaymentService, reg.NotificationService, reg.PremiumPackService, reg.UserService, reg.ProductService, reg.FeatureFlagService)
-	r.POST("/payment/webhook", paymentHandler.Webhook)    // no JWT — called by Midtrans
-	r.POST("/payment/play/rtdn", paymentHandler.PlayRTDN) // no JWT — called by Google Cloud Pub/Sub
+	r.POST("/payment/webhook", paymentHandler.Webhook) // no JWT — called by Midtrans
+	// No JWT — called by Google Cloud Pub/Sub, authenticated by the OIDC
+	// token Pub/Sub attaches to push requests.
+	r.POST("/payment/play/rtdn",
+		middlewares.PubSubPushAuthMiddleware(os.Getenv("PUBSUB_PUSH_AUDIENCE"), os.Getenv("PUBSUB_PUSH_SERVICE_ACCOUNT"), middlewares.NewGoogleKeySource()),
+		paymentHandler.PlayRTDN)
 	payment := r.Group("/payment")
 	payment.Use(middlewares.JWTAuthMiddleware(rdb))
 	{
@@ -157,6 +228,20 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 	orderHandler := handlers.NewOrderHandler(reg.OrderService, reg.PaymentService)
 	r.GET("/orders", middlewares.JWTAuthMiddleware(rdb), orderHandler.List)
 	r.GET("/orders/:id", middlewares.JWTAuthMiddleware(rdb), orderHandler.GetByID)
+
+	// ── Keranjang Belanja ────────────────────────────────────────────────────
+	cartHandler := handlers.NewCartHandler(reg.CartService, reg.PaymentService)
+	cart := r.Group("/cart")
+	cart.Use(middlewares.JWTAuthMiddleware(rdb))
+	{
+		cart.GET("", cartHandler.Get)
+		cart.DELETE("", cartHandler.Clear)
+		cart.POST("/items", cartHandler.AddItem)
+		cart.DELETE("/items/:product_id", cartHandler.RemoveItem)
+	}
+	r.POST("/orders", middlewares.JWTAuthMiddleware(rdb), middlewares.RateLimitMiddleware(rdb, "orders", 10, time.Minute), cartHandler.CreateOrder)
+	r.POST("/orders/:id/verify", middlewares.JWTAuthMiddleware(rdb), cartHandler.VerifyOrder)
+	r.GET("/entitlements", middlewares.JWTAuthMiddleware(rdb), cartHandler.Entitlements)
 
 	// ── App feature flags ─────────────────────────────────────────────────────
 	featureFlagHandler := handlers.NewFeatureFlagHandler(reg.FeatureFlagService)
@@ -181,12 +266,60 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 
 	// ── Growth ────────────────────────────────────────────────────────────────
 	growthHandler := handlers.NewGrowthHandler(reg.GrowthService)
-	growth := r.Group("/growth")
+	growth := r.Group("/children/:childId/growth")
 	growth.Use(middlewares.JWTAuthMiddleware(rdb))
 	{
-		growth.POST("", growthHandler.SaveRecord)
-		growth.GET("", growthHandler.GetHistory)
-		growth.PUT("/:id", growthHandler.UpdateRecord)
+		growth.GET("", growthHandler.Summary)
+		growth.POST("/measurements", growthHandler.Create)
+		growth.PATCH("/measurements/:id", growthHandler.Update)
+		growth.DELETE("/measurements/:id", growthHandler.Delete)
+		growth.POST("/measurements/:id/restore", growthHandler.Restore)
+	}
+
+	// Belajar Huruf (app). Access to non-free letters needs Akses Premium,
+	// checked per letter by HurufService (402 PREMIUM_REQUIRED).
+	hurufHandler := handlers.NewHurufHandler(reg.HurufService)
+	huruf := r.Group("/learn/huruf")
+	huruf.Use(middlewares.JWTAuthMiddleware(rdb))
+	{
+		huruf.GET("/manifest", hurufHandler.Manifest)
+		huruf.GET("/letters/:id", hurufHandler.Letter)
+	}
+	hurufProgress := r.Group("/children/:childId/huruf/progress")
+	hurufProgress.Use(middlewares.JWTAuthMiddleware(rdb))
+	{
+		hurufProgress.GET("", hurufHandler.Progress)
+		hurufProgress.PUT("/:letterId", hurufHandler.UpdateProgress)
+	}
+
+	// Belajar Angka (app). Non-free numbers and levels need Akses Premium,
+	// checked by AngkaService (402 PREMIUM_REQUIRED); a level whose
+	// prerequisite isn't completed answers 409 LEVEL_LOCKED.
+	angkaHandler := handlers.NewAngkaHandler(reg.AngkaService)
+	angka := r.Group("/learn/angka")
+	angka.Use(middlewares.JWTAuthMiddleware(rdb))
+	{
+		angka.GET("/manifest", angkaHandler.Manifest)
+		angka.GET("/numbers/:value", angkaHandler.Number)
+		angka.GET("/levels/:id", angkaHandler.Level)
+	}
+	angkaChild := r.Group("/children/:childId/angka")
+	angkaChild.Use(middlewares.JWTAuthMiddleware(rdb))
+	{
+		angkaChild.GET("/progress", angkaHandler.Progress)
+		angkaChild.POST("/sessions", angkaHandler.StartSession)
+		angkaChild.PATCH("/sessions/:id", angkaHandler.RecordTry)
+		angkaChild.POST("/sessions/:id/complete", angkaHandler.CompleteSession)
+		angkaChild.GET("/report", angkaHandler.Report)
+		angkaChild.POST("/tracing/:digit/complete", angkaHandler.CompleteTracing)
+	}
+
+	// Uploaded media, served by the API only with the local driver (dev and
+	// e2e); in production files are served from the R2 custom domain.
+	if dir := reg.MediaLocalDir; dir != "" {
+		r.GET("/media/huruf/:file", func(c *gin.Context) {
+			c.File(filepath.Join(dir, "huruf", filepath.Base(c.Param("file"))))
+		})
 	}
 
 	// ── Admin ─────────────────────────────────────────────────────────────────
@@ -197,7 +330,7 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 	adminCampaignHandler := handlers.NewAdminCampaignHandler(reg.AdminCampaignService)
 	adminPaymentHandler := handlers.NewAdminPaymentHandler(reg.AdminPaymentService)
 	adminProductHandler := handlers.NewAdminProductHandler(reg.ProductService)
-	adminOrderHandler := handlers.NewAdminOrderHandler(reg.OrderService, reg.PaymentService)
+	adminOrderHandler := handlers.NewAdminOrderHandler(reg.OrderService, reg.PaymentService).WithAudit(reg.AuditService)
 	strikePriceHandler := handlers.NewStrikePriceHandler(reg.StrikePriceService)
 	bannerHandler := handlers.NewBannerHandler(reg.BannerService)
 
@@ -206,8 +339,8 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 
 	adminAuth := r.Group("/admin/auth")
 	{
-		adminAuth.POST("/login", adminAuthHandler.Login)
-		adminAuth.POST("/refresh", adminAuthHandler.Refresh)
+		adminAuth.POST("/login", middlewares.RateLimitMiddleware(rdb, "admin-login", 10, 15*time.Minute), adminAuthHandler.Login)
+		adminAuth.POST("/refresh", middlewares.RateLimitMiddleware(rdb, "admin-refresh", 60, 15*time.Minute), adminAuthHandler.Refresh)
 		adminAuth.POST("/logout", middlewares.AdminAuthMiddleware(rdb), adminAuthHandler.Logout)
 	}
 
@@ -220,6 +353,7 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		admin.GET("/analytics/popular-features", adminAnalyticsHandler.GetPopularFeatures)
 		admin.GET("/analytics/payments", adminAnalyticsHandler.GetPaymentMetrics)
 		admin.GET("/analytics/subscription-stats", adminAnalyticsHandler.GetSubscriptionStats)
+		admin.GET("/analytics/growth", adminAnalyticsHandler.GetGrowthMetrics)
 
 		// Payments (individual transaction history)
 		admin.GET("/payments", adminPaymentHandler.List)
@@ -232,9 +366,17 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		admin.PUT("/products/:id", adminProductHandler.Update)
 		admin.DELETE("/products/:id", adminProductHandler.Delete)
 		admin.PATCH("/products/:id/active", adminProductHandler.ToggleActive)
+
+		// Google Play price sync
+		playSyncHandler := handlers.NewPlaySyncHandler(reg.PlayPriceSyncService)
+		admin.POST("/products/:id/play-sync", playSyncHandler.RetryProduct)
+		admin.POST("/packages/:id/play-sync", playSyncHandler.RetryPackage)
+		admin.GET("/play-sync/check", playSyncHandler.Check)
 		admin.GET("/orders", adminOrderHandler.List)
 		admin.POST("/orders/:id/sync", adminOrderHandler.Sync)
 		admin.POST("/orders/:id/recover-play", adminOrderHandler.RecoverPlayPurchase)
+		admin.POST("/orders/:id/regrant", adminOrderHandler.Regrant)
+		admin.GET("/store-products", adminOrderHandler.StoreProducts)
 		admin.POST("/orders/reconcile-play", adminOrderHandler.ReconcilePlayPurchases)
 		admin.POST("/orders/:id/refund", adminOrderHandler.Refund)
 		admin.GET("/orders/:id/refunds", adminOrderHandler.ListRefunds)
@@ -245,11 +387,80 @@ func SetupRouter(reg *registry.ServiceRegistry, rdb *redis.Client, db *gorm.DB) 
 		admin.GET("/users/:id", adminUserHandler.GetUserDetail)
 		admin.PATCH("/users/:id/permission", adminUserHandler.UpdatePermission)
 
+		// Akun pengguna (sign-in support). Never exposes secrets.
+		adminAccounts := handlers.NewAdminAccountHandler(reg.LoginMethodsService, reg.ConsentService, reg.AuthEventService).
+			WithPasswordReset(reg.AuthService, reg.AuditService)
+		admin.GET("/users/:id/login-methods", adminAccounts.ListLoginMethods)
+		admin.GET("/users/:id/consents", adminAccounts.ListConsents)
+		admin.GET("/users/:id/auth-events", adminAccounts.ListAuthEvents)
+		admin.DELETE("/users/:id/login-methods/google", adminAccounts.UnlinkGoogle)
+		admin.POST("/users/:id/password-reset", adminAccounts.SendPasswordReset)
+
 		// Campaigns
 		admin.GET("/campaigns", adminCampaignHandler.List)
 		admin.POST("/campaigns", adminCampaignHandler.Dispatch)
 
 		// App feature flags
+		// Belajar Huruf content. Editors edit drafts and upload; publishing
+		// actions need the publisher role (checked against the DB per request).
+		adminHuruf := handlers.NewAdminHurufHandler(reg.HurufAdminService)
+		adminAssets := handlers.NewAdminAssetHandler(reg.AssetService)
+		adminRoles := handlers.NewAdminRoleHandler(reg.AdminRoleService, reg.AuditService)
+		publisher := middlewares.RequireAdminRole(db, models.AdminRolePublisher)
+		admin.GET("/huruf/letters", adminHuruf.List)
+		admin.GET("/huruf/letters/:id/draft", adminHuruf.GetDraft)
+		admin.PUT("/huruf/letters/:id/draft", adminHuruf.SaveDraft)
+		admin.POST("/huruf/letters/:id/preview", adminHuruf.Preview)
+		admin.GET("/huruf/letters/:id/versions", adminHuruf.Versions)
+		admin.POST("/huruf/letters/:id/publish", publisher, adminHuruf.Publish)
+		admin.POST("/huruf/letters/:id/rollback/:version", publisher, adminHuruf.Rollback)
+		admin.POST("/huruf/letters/:id/hide", publisher, adminHuruf.Hide)
+		admin.POST("/huruf/letters/:id/unhide", publisher, adminHuruf.Unhide)
+		admin.POST("/huruf/letters/:id/set-free", publisher, adminHuruf.SetFree)
+		admin.POST("/huruf/letters/:id/unset-free", publisher, adminHuruf.UnsetFree)
+		admin.PUT("/huruf/order", publisher, adminHuruf.Reorder)
+		// Belajar Angka content, with the same editor / publisher split.
+		adminAngka := handlers.NewAdminAngkaHandler(reg.AngkaAdminService)
+		admin.GET("/angka/objects", adminAngka.ListObjects)
+		admin.POST("/angka/objects", adminAngka.CreateObject)
+		admin.GET("/angka/objects/:id/draft", adminAngka.GetObjectDraft)
+		admin.PUT("/angka/objects/:id/draft", adminAngka.SaveObjectDraft)
+		admin.POST("/angka/objects/:id/publish", publisher, adminAngka.PublishObject)
+		admin.POST("/angka/objects/:id/hide", publisher, adminAngka.HideObject)
+		admin.POST("/angka/objects/:id/unhide", publisher, adminAngka.UnhideObject)
+		admin.DELETE("/angka/objects/:id", publisher, adminAngka.DeleteObject)
+		admin.GET("/angka/numbers", adminAngka.ListNumbers)
+		admin.PUT("/angka/numbers/:value/draft", adminAngka.SaveNumberDraft)
+		admin.POST("/angka/numbers/:value/publish", publisher, adminAngka.PublishNumber)
+		admin.POST("/angka/numbers/:value/hide", publisher, adminAngka.HideNumber)
+		admin.POST("/angka/numbers/:value/unhide", publisher, adminAngka.UnhideNumber)
+		admin.POST("/angka/numbers/:value/set-free", publisher, adminAngka.SetNumberFree)
+		admin.POST("/angka/numbers/:value/unset-free", publisher, adminAngka.UnsetNumberFree)
+		admin.GET("/angka/levels", adminAngka.ListLevels)
+		admin.POST("/angka/levels", adminAngka.CreateLevel)
+		admin.PUT("/angka/levels/order", publisher, adminAngka.ReorderLevels)
+		admin.GET("/angka/levels/:id/draft", adminAngka.GetLevelDraft)
+		admin.PUT("/angka/levels/:id/draft", adminAngka.SaveLevelDraft)
+		admin.POST("/angka/levels/:id/preview", adminAngka.PreviewLevel)
+		admin.GET("/angka/levels/:id/versions", adminAngka.LevelVersions)
+		admin.POST("/angka/levels/:id/publish", publisher, adminAngka.PublishLevel)
+		admin.POST("/angka/levels/:id/rollback/:version", publisher, adminAngka.RollbackLevel)
+		admin.POST("/angka/levels/:id/hide", publisher, adminAngka.HideLevel)
+		admin.POST("/angka/levels/:id/unhide", publisher, adminAngka.UnhideLevel)
+		admin.POST("/angka/levels/:id/set-free", publisher, adminAngka.SetLevelFree)
+		admin.POST("/angka/levels/:id/unset-free", publisher, adminAngka.UnsetLevelFree)
+		admin.DELETE("/angka/levels/:id", publisher, adminAngka.DeleteLevel)
+		if reg.MediaUploadsEnabled {
+			admin.POST("/assets", adminAssets.Upload)
+		} else {
+			admin.POST("/assets", func(c *gin.Context) {
+				c.JSON(http.StatusGone, gin.H{"error": "uploads are disabled; enter an https URL instead", "code": "UPLOADS_DISABLED"})
+			})
+		}
+		admin.GET("/audit-log", adminRoles.AuditLog)
+		admin.GET("/admins", adminRoles.List)
+		admin.PATCH("/admins/:id/role", publisher, adminRoles.SetRole)
+
 		admin.GET("/feature-flags", featureFlagHandler.AdminList)
 		admin.PATCH("/feature-flags/:key", featureFlagHandler.AdminToggle)
 

@@ -58,6 +58,8 @@ func TestCountingSaveProgress_Correct_AwardsBadge(t *testing.T) {
 	childID := uuid.New()
 	questionID := uuid.New()
 
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT count(*) FROM "children"`)).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 	mock.ExpectBegin()
 
 	// INSERT counting_progress
@@ -98,6 +100,8 @@ func TestCountingSaveProgress_Wrong_NoBadgeCheck(t *testing.T) {
 	childID := uuid.New()
 	questionID := uuid.New()
 
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT count(*) FROM "children"`)).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 	mock.ExpectBegin()
 	mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO "counting_progress"`)).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
@@ -111,5 +115,16 @@ func TestCountingSaveProgress_Wrong_NoBadgeCheck(t *testing.T) {
 	progress, err := svc.SaveProgress(userID, req)
 	require.NoError(t, err)
 	assert.False(t, progress.IsCorrect)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestCountingSaveProgress_ChildNotOwned(t *testing.T) {
+	db, mock := setupMockDB(t)
+	svc := NewCountingService(db)
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT count(*) FROM "children"`)).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+
+	_, err := svc.SaveProgress(uuid.New(), SaveCountingProgressRequest{QuestionID: uuid.New(), IsCorrect: true, ChildID: uuid.New()})
+	assert.ErrorIs(t, err, ErrChildNotFound)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

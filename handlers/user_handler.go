@@ -13,12 +13,14 @@ import (
 )
 
 type UpdateUserRequest struct {
-	ID           uuid.UUID     `json:"id" binding:"required"`
-	Name         string        `json:"name" binding:"required"`
-	PhoneNumber  string        `json:"phone_number" binding:"required"`
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name" binding:"required"`
+	// Optional, matching sign-up: accounts created without them must still
+	// be able to edit their profile.
+	PhoneNumber  string        `json:"phone_number"`
 	EmailAddress string        `json:"email_address" binding:"required"`
-	Address      string        `json:"address" binding:"required"`
-	City         string        `json:"city" binding:"required"`
+	Address      string        `json:"address"`
+	City         string        `json:"city"`
 	Child        []UpdateChild `json:"child" binding:"required"`
 }
 
@@ -34,6 +36,18 @@ type UserHandler struct {
 	deletionService *services.AccountDeletionService
 	authService     *services.AuthService
 	consentService  *services.ConsentService
+	cartService     *services.CartService
+	loginMethods    *services.LoginMethodsService
+}
+
+// WithCart reports cart_enabled on the profile.
+func (h *UserHandler) WithCart(cs *services.CartService) *UserHandler {
+	h.cartService = cs
+	return h
+}
+
+func (h *UserHandler) cartEnabled(subscriptionStatus string) bool {
+	return h.cartService != nil && subscriptionStatus != "premium" && h.cartService.Enabled()
 }
 
 // userResponse nests is_subscribed and subscription alongside the Parent
@@ -47,10 +61,20 @@ type userResponse struct {
 	// ConsentRequired is true when the user has not accepted the current
 	// version of every legal document; the app blocks on a consent screen.
 	ConsentRequired bool `json:"consent_required"`
+	// CartEnabled is false while the cart flag is off or Akses Premium is
+	// active (subscribers own everything the cart sells).
+	CartEnabled bool `json:"cart_enabled"`
 }
 
 // WithConsent enables the consent_required flag on the profile and the
 // POST /user/consent endpoint.
+// WithReauth makes account deletion ask for a fresh sign-in (PRD R7.1)
+// while google_login is on.
+func (h *UserHandler) WithReauth(lm *services.LoginMethodsService) *UserHandler {
+	h.loginMethods = lm
+	return h
+}
+
 func (h *UserHandler) WithConsent(cs *services.ConsentService) *UserHandler {
 	h.consentService = cs
 	return h
@@ -112,6 +136,13 @@ func (h *UserHandler) DeleteAccount(c *gin.Context) {
 		return
 	}
 
+	if h.loginMethods != nil {
+		if err := h.loginMethods.RequireReauthForDeletion(c.GetHeader(ReauthHeader), userID); err != nil {
+			writeAuthError(c, err)
+			return
+		}
+	}
+
 	if err := h.deletionService.DeleteAccount(userID); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "account not found"})
@@ -169,6 +200,7 @@ func (h *UserHandler) GetUserByID(c *gin.Context) {
 			IsSubscribed:    subscriptionStatus == "premium",
 			Subscription:    subscription,
 			ConsentRequired: consentRequired,
+			CartEnabled:     h.cartEnabled(subscriptionStatus),
 		},
 		"subscription_status": subscriptionStatus,
 	})
@@ -182,9 +214,20 @@ func (h *UserHandler) UpdateUser(c *gin.Context) {
 		return
 	}
 
+	// The account to update always comes from the token, never the body.
+	userID, err := requireUserID(c)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	if req.ID != uuid.Nil && req.ID != userID {
+		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		return
+	}
+
 	parent := &models.Parent{
 		BaseModel: models.BaseModel{
-			ID:        req.ID,
+			ID:        userID,
 			UpdatedAt: time.Now(),
 		},
 		Name:         req.Name,
@@ -214,11 +257,15 @@ func (h *UserHandler) UpdateUser(c *gin.Context) {
 
 	updated, err := h.service.UpdateUser(parent)
 	if err != nil {
-		status := http.StatusInternalServerError
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			status = http.StatusNotFound
+		switch {
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+		case errors.Is(err, services.ErrEmailTaken):
+			c.JSON(http.StatusConflict, gin.H{"error": "email address already taken"})
+		default:
+			slog.Error("UpdateUser: failed", "user_id", userID, "error", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to update user"})
 		}
-		c.JSON(status, gin.H{"error": err.Error()})
 		return
 	}
 
@@ -233,6 +280,7 @@ func (h *UserHandler) UpdateUser(c *gin.Context) {
 			Parent:       user,
 			IsSubscribed: subscriptionStatus == "premium",
 			Subscription: subscription,
+			CartEnabled:  h.cartEnabled(subscriptionStatus),
 		},
 		"subscription_status": subscriptionStatus,
 	})

@@ -4,6 +4,7 @@ import (
 	"arunika_backend/models"
 	"context"
 	"crypto/sha512"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -21,10 +23,22 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// midtransHTTPClient bounds Midtrans calls so a slow upstream cannot hang requests.
+var midtransHTTPClient = &http.Client{Timeout: 10 * time.Second}
+
 type PaymentService struct {
 	db                 *gorm.DB
 	entitlementService *EntitlementService
 	playVerifier       playPurchaseVerifier
+	// notifications, when set, tells a parent when a cart order paid
+	// earlier is granted in the background ("item siap dibuka").
+	notifications *NotificationService
+}
+
+// WithNotifications enables the push sent when a delayed cart grant lands.
+func (s *PaymentService) WithNotifications(n *NotificationService) *PaymentService {
+	s.notifications = n
+	return s
 }
 
 func NewPaymentService(db *gorm.DB, entitlementService *EntitlementService) *PaymentService {
@@ -142,7 +156,7 @@ func (s *PaymentService) createOrderAndSnapTransaction(user *models.Parent, amou
 	req.Header.Set("Accept", "application/json")
 	req.SetBasicAuth(serverKey, "")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := midtransHTTPClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("midtrans request: %w", err)
 	}
@@ -175,7 +189,7 @@ func ValidateWebhookSignature(orderID, statusCode, grossAmount, signatureKey str
 	h := sha512.New()
 	h.Write([]byte(raw))
 	expected := hex.EncodeToString(h.Sum(nil))
-	return expected == signatureKey
+	return subtle.ConstantTimeCompare([]byte(expected), []byte(signatureKey)) == 1
 }
 
 type WebhookNotification struct {
@@ -331,7 +345,7 @@ func (s *PaymentService) SyncOrderStatus(order *models.Order) *models.Order {
 	req.Header.Set("Accept", "application/json")
 	req.SetBasicAuth(serverKey, "")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := midtransHTTPClient.Do(req)
 	if err != nil {
 		slog.Warn("SyncOrderStatus: midtrans status request failed", "order_id", order.ID, "error", err)
 		return order
@@ -518,7 +532,7 @@ func (s *PaymentService) ReconcileVoidedPurchases(ctx context.Context, since tim
 	for _, v := range voided {
 		did, err := s.reconcileVoidedPurchase(v)
 		if err != nil {
-			slog.Error("ReconcileVoidedPurchases: failed to reconcile", "purchase_token", v.PurchaseToken, "error", err)
+			slog.Error("ReconcileVoidedPurchases: failed to reconcile", "purchase_token", maskToken(v.PurchaseToken), "error", err)
 			continue
 		}
 		if did {
@@ -570,6 +584,16 @@ var ErrPlayPurchaseTokenReused = fmt.Errorf("purchase token already used for ano
 
 // ErrPlayPurchaseNotValid is returned when Google Play reports the purchase
 // as not (or no longer) purchased/active.
+// ErrInvalidPurchaseToken is returned when a purchase token is malformed.
+var ErrInvalidPurchaseToken = fmt.Errorf("invalid purchase token")
+
+var purchaseTokenRe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+// ValidPurchaseToken reports whether a Play purchase token has a sane shape.
+func ValidPurchaseToken(token string) bool {
+	return len(token) <= 4096 && purchaseTokenRe.MatchString(token)
+}
+
 var ErrPlayPurchaseNotValid = fmt.Errorf("purchase is not valid")
 
 // VerifyPlayPurchase verifies a Google Play Billing purchase for orderID
@@ -578,6 +602,9 @@ var ErrPlayPurchaseNotValid = fmt.Errorf("purchase is not valid")
 // idempotent: replaying the same purchase token against the same order that
 // is already PAID simply returns the order unchanged.
 func (s *PaymentService) VerifyPlayPurchase(ctx context.Context, orderID, userID uuid.UUID, purchaseToken string) (*models.Order, error) {
+	if !ValidPurchaseToken(purchaseToken) {
+		return nil, ErrInvalidPurchaseToken
+	}
 	// Record the token immediately, as its own statement outside the
 	// transaction below — so it survives even if verification against
 	// Google fails or a later step (entitlement grant) errors and rolls
@@ -613,7 +640,7 @@ func (s *PaymentService) VerifyPlayPurchase(ctx context.Context, orderID, userID
 		if order.Status != models.OrderStatusPending {
 			return fmt.Errorf("order is not pending (status=%s)", order.Status)
 		}
-		if order.PackageID == nil && order.ProductID == nil {
+		if order.PackageID == nil && order.ProductID == nil && !order.IsCart {
 			return fmt.Errorf("order has neither package nor product")
 		}
 
@@ -629,7 +656,13 @@ func (s *PaymentService) VerifyPlayPurchase(ctx context.Context, orderID, userID
 		var isSubscription bool
 		var autoRenew bool
 
-		if order.PackageID != nil {
+		if order.IsCart {
+			sku, pID, err := s.verifyCartPurchase(ctx, tx, &order, purchaseToken)
+			if err != nil {
+				return err
+			}
+			providerOrderID, playProductID = pID, sku
+		} else if order.PackageID != nil {
 			pkg, err := models.FindPremiumPackageByID(tx, order.PackageID.String())
 			if err != nil {
 				return fmt.Errorf("load package: %w", err)
@@ -681,10 +714,14 @@ func (s *PaymentService) VerifyPlayPurchase(ctx context.Context, orderID, userID
 			return fmt.Errorf("save payment: %w", err)
 		}
 
-		if err := tx.Model(&order).Update("status", models.OrderStatusPaid).Error; err != nil {
+		grantedAt := time.Now()
+		if err := tx.Model(&order).Updates(map[string]interface{}{
+			"status": models.OrderStatusPaid, "granted_at": grantedAt,
+		}).Error; err != nil {
 			return fmt.Errorf("update order status: %w", err)
 		}
 		order.Status = models.OrderStatusPaid
+		order.GrantedAt = &grantedAt
 		result = order
 
 		if err := s.entitlementService.GrantForPaidOrder(tx, &order); err != nil {
@@ -700,7 +737,70 @@ func (s *PaymentService) VerifyPlayPurchase(ctx context.Context, orderID, userID
 	if err != nil {
 		return nil, err
 	}
+	if result.IsCart && result.Status == models.OrderStatusPaid && result.ConsumedAt == nil {
+		s.consumeCartOrder(ctx, &result, purchaseToken)
+	}
 	return &result, nil
+}
+
+// ErrPlayPurchasePending means Google has not finished taking the payment
+// (cash or another delayed method); the order stays PENDING with its token
+// on file and is settled by the RTDN or the retry worker.
+var ErrPlayPurchasePending = fmt.Errorf("purchase is pending")
+
+// ErrPlayPurchaseMismatch means the purchase does not belong to the order
+// it was sent for (another product, or another order's id).
+var ErrPlayPurchaseMismatch = fmt.Errorf("purchase does not match the order")
+
+// verifyCartPurchase checks a purchase against a cart order: the product
+// must be the order's store product and the purchase must carry the order
+// id, so a cheaper purchase can't unlock a bigger order.
+func (s *PaymentService) verifyCartPurchase(ctx context.Context, tx *gorm.DB, order *models.Order, purchaseToken string) (sku, providerOrderID string, err error) {
+	if order.StoreProductID == nil {
+		return "", "", fmt.Errorf("cart order has no store product")
+	}
+	var sp models.StoreProduct
+	if err := tx.Where("id = ?", *order.StoreProductID).First(&sp).Error; err != nil {
+		return "", "", fmt.Errorf("load store product: %w", err)
+	}
+	purchase, err := s.playVerifier.VerifyProductPurchase(ctx, sp.PlayProductID, purchaseToken)
+	if err != nil {
+		return "", "", fmt.Errorf("verify with google play: %w", err)
+	}
+	if purchase.ObfuscatedExternalAccountID != order.ID.String() {
+		return "", "", ErrPlayPurchaseMismatch
+	}
+	if purchase.ProductID != "" && purchase.ProductID != sp.PlayProductID {
+		return "", "", ErrPlayPurchaseMismatch
+	}
+	switch purchase.PurchaseState {
+	case PlayPurchaseStatePurchased:
+		return sp.PlayProductID, purchase.OrderID, nil
+	case PlayPurchaseStatePending:
+		return "", "", ErrPlayPurchasePending
+	default:
+		return "", "", ErrPlayPurchaseNotValid
+	}
+}
+
+// consumeCartOrder consumes the Play purchase of a granted cart order so
+// the same total can be bought again. A failure is left for the retry
+// worker (the grant has already happened).
+func (s *PaymentService) consumeCartOrder(ctx context.Context, order *models.Order, purchaseToken string) {
+	var sp models.StoreProduct
+	if order.StoreProductID == nil || s.db.Where("id = ?", *order.StoreProductID).First(&sp).Error != nil {
+		return
+	}
+	if err := s.playVerifier.ConsumeProductPurchase(ctx, sp.PlayProductID, purchaseToken); err != nil {
+		slog.Warn("consume cart purchase failed; will retry", "order_id", order.ID, "error", err)
+		return
+	}
+	now := time.Now()
+	if err := s.db.Model(&models.Order{}).Where("id = ?", order.ID).Update("consumed_at", now).Error; err != nil {
+		slog.Warn("record consumed_at failed", "order_id", order.ID, "error", err)
+		return
+	}
+	order.ConsumedAt = &now
 }
 
 // playSKUTarget resolves a Google Play SKU to what it sells — a package
@@ -723,8 +823,9 @@ func (s *PaymentService) playSKUTarget(playProductID string) (column string, id 
 // ── Google Play Real-time Developer Notifications ───────────────────────────
 
 type playDeveloperNotification struct {
-	PackageName              string                        `json:"packageName"`
-	SubscriptionNotification *playSubscriptionNotification `json:"subscriptionNotification"`
+	PackageName                string                          `json:"packageName"`
+	SubscriptionNotification   *playSubscriptionNotification   `json:"subscriptionNotification"`
+	OneTimeProductNotification *playOneTimeProductNotification `json:"oneTimeProductNotification"`
 }
 
 type playSubscriptionNotification struct {
@@ -756,6 +857,9 @@ func (s *PaymentService) HandlePlayRTDN(ctx context.Context, raw []byte) error {
 	if err := json.Unmarshal(raw, &notif); err != nil {
 		return fmt.Errorf("decode notification: %w", err)
 	}
+	if notif.OneTimeProductNotification != nil {
+		return s.handleOneTimeRTDN(ctx, notif.OneTimeProductNotification)
+	}
 	sub := notif.SubscriptionNotification
 	if sub == nil || sub.PurchaseToken == "" {
 		return nil
@@ -773,9 +877,31 @@ func (s *PaymentService) HandlePlayRTDN(ctx context.Context, raw []byte) error {
 	switch sub.NotificationType {
 	case playNotifSubscriptionCanceled:
 		// Auto-renew turned off; access continues until expires_at, and the
-		// subscription becomes renewable (via Play) near the end.
+		// subscription becomes renewable (via Play) near the end. Confirmed
+		// with Google first: the notification alone is not proof.
+		result, err := s.playVerifier.VerifySubscriptionPurchase(ctx, sub.SubscriptionID, sub.PurchaseToken)
+		if err != nil {
+			return err
+		}
+		if result == nil || result.AutoRenewing {
+			return nil
+		}
 		return s.entitlementService.SetAutoRenew(order.UserID, false)
-	case playNotifSubscriptionRevoked:
+	case playNotifSubscriptionRevoked, playNotifSubscriptionExpired:
+		// Taking access away is confirmed with Google first: only act when
+		// Google itself reports the subscription as ended.
+		ended, err := s.playSubscriptionEnded(ctx, sub.SubscriptionID, sub.PurchaseToken)
+		if err != nil {
+			return err
+		}
+		if !ended {
+			slog.Warn("PlayRTDN: Google reports the subscription still active, ignoring",
+				"notification_type", sub.NotificationType, "order_id", order.ID)
+			return nil
+		}
+		if sub.NotificationType == playNotifSubscriptionExpired {
+			return s.entitlementService.RevokeSubscription(order.UserID)
+		}
 		// Revoked before expiry — a refund. Record it once, when the order
 		// first leaves PAID (an admin refund already moved it on).
 		if order.Status == models.OrderStatusPaid {
@@ -784,8 +910,6 @@ func (s *PaymentService) HandlePlayRTDN(ctx context.Context, raw []byte) error {
 			}
 			s.recordGoogleRefund(order, models.RefundSourceGoogleRTDN, payment.ProviderOrderID, nil)
 		}
-		return s.entitlementService.RevokeSubscription(order.UserID)
-	case playNotifSubscriptionExpired:
 		return s.entitlementService.RevokeSubscription(order.UserID)
 	case playNotifSubscriptionRecovered, playNotifSubscriptionRenewed, playNotifSubscriptionRestarted, playNotifSubscriptionPurchased:
 		result, err := s.playVerifier.VerifySubscriptionPurchase(ctx, sub.SubscriptionID, sub.PurchaseToken)
@@ -805,6 +929,23 @@ func (s *PaymentService) HandlePlayRTDN(ctx context.Context, raw []byte) error {
 		// entitlement change required.
 		return nil
 	}
+}
+
+// playSubscriptionEnded asks Google whether a subscription purchase has
+// ended (revoked or expired): its expiry is no longer in the future.
+func (s *PaymentService) playSubscriptionEnded(ctx context.Context, subscriptionID, purchaseToken string) (bool, error) {
+	result, err := s.playVerifier.VerifySubscriptionPurchase(ctx, subscriptionID, purchaseToken)
+	if err != nil {
+		return false, err
+	}
+	if result == nil || result.ExpiryTimeMillis == "" {
+		return false, fmt.Errorf("google returned no expiry for the subscription")
+	}
+	millis, err := strconv.ParseInt(result.ExpiryTimeMillis, 10, 64)
+	if err != nil {
+		return false, fmt.Errorf("parse expiryTimeMillis: %w", err)
+	}
+	return !time.UnixMilli(millis).After(time.Now()), nil
 }
 
 // verifyWithPlay checks the purchase against the Android Publisher API,
@@ -897,10 +1038,15 @@ func (s *PaymentService) ReportExternalTransaction(ctx context.Context, orderID,
 		return nil, fmt.Errorf("load package: %w", err)
 	}
 
-	amountMicros := strconv.FormatInt(order.AmountIdr*1_000_000, 10)
+	// The order amount includes PPN; Google wants the two reported apart.
+	bp, err := playPPNBasisPoints()
+	if err != nil {
+		return nil, err
+	}
+	net, tax := splitTax(order.AmountIdr, bp)
 	reportReq := CreateExternalTransactionRequest{
-		OriginalPreTaxAmount: ExternalTransactionPrice{Currency: "IDR", PriceMicros: amountMicros},
-		OriginalTaxAmount:    ExternalTransactionPrice{Currency: "IDR", PriceMicros: "0"},
+		OriginalPreTaxAmount: ExternalTransactionPrice{Currency: "IDR", PriceMicros: strconv.FormatInt(net*1_000_000, 10)},
+		OriginalTaxAmount:    ExternalTransactionPrice{Currency: "IDR", PriceMicros: strconv.FormatInt(tax*1_000_000, 10)},
 		TransactionTime:      time.Now().UTC().Format(time.RFC3339),
 		UserTaxAddress:       ExternalTransactionAddress{RegionCode: "ID"},
 	}
@@ -931,4 +1077,12 @@ func (s *PaymentService) ReportExternalTransaction(ctx context.Context, orderID,
 	}
 
 	return order, nil
+}
+
+// maskToken returns a log-safe form of a secret token (first 6 chars + ellipsis).
+func maskToken(t string) string {
+	if len(t) <= 6 {
+		return "…"
+	}
+	return t[:6] + "…"
 }

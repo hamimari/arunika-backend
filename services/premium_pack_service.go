@@ -13,6 +13,7 @@ type PremiumPackService struct {
 	db           *gorm.DB
 	orderService *OrderService
 	strike       *StrikePriceService
+	play         *PlayPriceSyncService
 }
 
 func NewPremiumPackService(db *gorm.DB, orderService *OrderService) *PremiumPackService {
@@ -23,6 +24,12 @@ func NewPremiumPackService(db *gorm.DB, orderService *OrderService) *PremiumPack
 // Without it, packages are served with no strike price.
 func (s *PremiumPackService) WithStrikePricing(strike *StrikePriceService) *PremiumPackService {
 	s.strike = strike
+	return s
+}
+
+// WithPlaySync pushes content package price and SKU changes to Google Play.
+func (s *PremiumPackService) WithPlaySync(play *PlayPriceSyncService) *PremiumPackService {
+	s.play = play
 	return s
 }
 
@@ -40,6 +47,7 @@ func (s *PremiumPackService) applyStrike(packs []models.PremiumPackage, public b
 		packs[i].StrikeDisplay = rules.Resolve(models.StrikeScopePackage, int64(packs[i].PriceIdr), packs[i].StrikeOverride, now)
 		if public {
 			packs[i].StrikeOverride = models.StrikeOverride{}
+			packs[i].PlaySync = packs[i].PublicOnly()
 		}
 	}
 	return nil
@@ -141,8 +149,14 @@ func (s *PremiumPackService) CreatePack(input CreatePremiumPackInput) (*models.P
 
 		StrikeOverride: strike,
 	}
-	result := s.db.Create(&pack)
-	return &pack, result.Error
+	if err := s.db.Create(&pack).Error; err != nil {
+		return &pack, err
+	}
+	if s.play == nil || normalizeSKU(pack.PlayProductID) == nil {
+		return &pack, nil
+	}
+	s.play.Changed(PlaySyncPackage, pack.ID, true)
+	return models.FindPremiumPackageByID(s.db, pack.ID)
 }
 
 type UpdatePremiumPackInput struct {
@@ -173,6 +187,9 @@ func (s *PremiumPackService) UpdatePack(id string, input UpdatePremiumPackInput)
 	if err != nil {
 		return nil, err
 	}
+	skuChanged := !sameSKU(pack.PlayProductID, input.PlayProductID)
+	// A package that stops or starts being "content" changes what is synced.
+	changed := skuChanged || pack.PriceIdr != input.PriceIDR || pack.Type != input.Type
 	pack.Name = input.Name
 	pack.Subtitle = input.Subtitle
 	pack.Description = input.Description
@@ -185,8 +202,14 @@ func (s *PremiumPackService) UpdatePack(id string, input UpdatePremiumPackInput)
 	pack.SortOrder = input.SortOrder
 	pack.DurationDays = input.DurationDays
 	pack.StrikeOverride = strike
-	result := s.db.Save(pack)
-	return pack, result.Error
+	// The sync columns belong to PlayPriceSyncService.
+	err = s.db.Omit("PlayPriceNetIdr", "PlayPriceGrossIdr", "PlaySyncStatus", "PlaySyncError", "PlaySyncedAt").
+		Save(pack).Error
+	if err != nil || s.play == nil || !changed {
+		return pack, err
+	}
+	s.play.Changed(PlaySyncPackage, pack.ID, skuChanged)
+	return models.FindPremiumPackageByID(s.db, pack.ID)
 }
 
 // DeletePack removes a premium package by ID. Returns gorm.ErrRecordNotFound if missing.

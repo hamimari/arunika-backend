@@ -54,6 +54,13 @@ func JWTAuthMiddleware(rdb *redis.Client) gin.HandlerFunc {
 			return
 		}
 
+		// Admin tokens (role claim, see AdminAuthService) must never be
+		// accepted on user routes.
+		if _, hasRole := claims["role"]; hasRole {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "invalid token"})
+			return
+		}
+
 		// Expiry is already validated by jwt.Parse, but we double-check here
 		// to guard against tokens without an exp claim.
 		expFloat, ok := claims["exp"].(float64)
@@ -78,7 +85,8 @@ func JWTAuthMiddleware(rdb *redis.Client) gin.HandlerFunc {
 
 		c.Set("userID", claims["sub"])
 		c.Set("email", claims["email"])
-		c.Set("refresh_token", claims["refresh_token"])
+		sid, _ := claims["sid"].(string)
+		c.Set("sid", sid)
 		c.Set("jti", jti)
 		c.Set("exp", time.Unix(int64(expFloat), 0))
 

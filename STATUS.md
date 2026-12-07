@@ -1,0 +1,57 @@
+# STATUS — feat/google-sign-in (Masuk dengan Google, backend)
+
+Branch: `feat/google-sign-in`, rebased onto `cart` (2026-12-03), which includes the
+Play price sync (V74). The migration was renumbered V71 → V75 because `cart` already
+has a V71.
+Spec: `../arunika_app/openspec/changes/add-google-sign-in/` (approved 2026-11-29).
+Source docs: `docs/prd/masuk-dengan-google.md`, `docs/rfc/masuk-dengan-google.md`.
+
+## Done (backend)
+
+- Migration `V75__add_google_sign_in.sql`: `user_identities` (backfilled with one
+  `password` row per live account), `auth_events`, `user_consents.channel` (existing
+  rows → `email_signup`), `parents.email_verified_at` (NULL for every existing row),
+  nullable `parents.password`/`city`, `google_login` flag seeded **off**.
+- `POST /auth/google`: linked → session; verified email (`email_verified_at` set) →
+  auto-link + session `linked: true` + email; unproven email → 409
+  `NEEDS_PASSWORD_TO_LINK` + link ticket; else `needs_profile` + 15-min single-use ticket.
+- `POST /auth/google/link` (password confirm), `POST /auth/complete-signup` (one
+  transaction: parent, Google identity, consents `google_signup`, first child).
+- `POST /auth/reauth` (5-min token, `X-Reauth-Token`), `GET/POST/DELETE
+  /user/login-methods[...]`, `POST /user/password`. Last method protected.
+- `DELETE /user/me` requires re-auth **only while `google_login` is on**.
+- Forgot password: Google-only accounts get guidance email; 3/hour per email.
+- Email sign-up: phone, address, city optional; writes a `password` identity.
+- Sign-in history in `auth_events` (password login, Google, link, re-auth), pruned
+  daily after 90 days; account deletion removes identities, anonymises events.
+- Admin API: `GET /admin/users/:id/{login-methods,consents,auth-events}`,
+  `DELETE /admin/users/:id/login-methods/google` (reason required, audited, emailed).
+- `openapi.yaml` updated; unit, DB, API and contract tests added.
+
+## Left
+
+- Backoffice Akun pengguna page and app tasks 7.x are done on their own
+  `feat/google-sign-in` branches (2026-12-03). Admin search by user ID and
+  `POST /admin/users/:id/password-reset` were added here for them.
+- **Testing before the flag goes on:** device tests with the flag on in staging, and
+  a regression pass with it off (email sign-up, login, Lupa password, delete account),
+  as listed in the OpenSpec tasks 8.x.
+- **Ops before turning the flag on:** create Web + Android OAuth clients per
+  environment (debug, upload and Play App Signing SHA-1), set `GOOGLE_WEB_CLIENT_ID`,
+  then flip `google_login` with the app release.
+- Follow-up: `middlewares.GoogleKeySource` (Pub/Sub, from `cart`) and
+  `services/google_verifier.go` both cache Google's JWKS; merge into one.
+- Fixed: email sign-up and the availability check now compare emails case-insensitively,
+  so a case variant of an existing email gets "already taken" instead of a 500.
+
+## Blockers / notes
+
+- Families, invites and "Sedang hamil" depend on Keluarga (not on master);
+  `complete-signup` creates parent + one born child until then.
+- CI "Unit tests": all tests pass, but the enforced coverage ratchet fails on routes,
+  services, storage and utils. They are already below `coverage-baseline.json` on the
+  `cart` base; this branch raises handlers/middlewares/models/services and lowers none
+  (numbers in PR #6). Fix with tests for the cart code or a baseline re-record when
+  cart lands (owner's call).
+- CI "Dependency vulnerabilities": bumped go.opentelemetry.io/otel/trace v1.47.0,
+  github.com/klauspost/compress v1.20.2 and golang.org/x/net v0.60.0 on this branch.

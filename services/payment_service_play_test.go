@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +13,7 @@ import (
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -39,6 +42,14 @@ type fakePlayVerifier struct {
 	revokeProrated bool
 	order          *PlayOrder
 	orderErr       error
+
+	consumed   []string
+	consumeErr error
+}
+
+func (f *fakePlayVerifier) ConsumeProductPurchase(ctx context.Context, productID, purchaseToken string) error {
+	f.consumed = append(f.consumed, purchaseToken)
+	return f.consumeErr
 }
 
 func (f *fakePlayVerifier) VerifyProductPurchase(ctx context.Context, productID, purchaseToken string) (*PlayProductPurchase, error) {
@@ -314,6 +325,9 @@ func TestPaymentService_VerifyPlayPurchase_SubscriptionSuccess(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows(userSubscriptionCols()))
 	mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO "user_subscriptions"`)).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(subID))
+	// Subscribing clears the cart, in the same transaction.
+	mock.ExpectExec(regexp.QuoteMeta(`DELETE FROM "cart_items" WHERE user_id = $1`)).
+		WillReturnResult(sqlmock.NewResult(0, 0))
 
 	// SyncSubscriptionExpiry, on the same transaction, now sees that insert
 	// and updates it to Play's expiry rather than inserting a second row.
@@ -627,7 +641,10 @@ func TestPaymentService_HandlePlayRTDN_Renewed_SyncsExpiry(t *testing.T) {
 
 func TestPaymentService_HandlePlayRTDN_Revoked_RevokesSubscription(t *testing.T) {
 	gormDB, mock := setupMockDB(t)
-	svc := &PaymentService{db: gormDB, entitlementService: NewEntitlementService(gormDB), playVerifier: &fakePlayVerifier{}}
+	// Google confirms the revocation: the expiry is now in the past.
+	ended := strconv.FormatInt(time.Now().Add(-time.Minute).UnixMilli(), 10)
+	fake := &fakePlayVerifier{sub: &PlaySubscriptionPurchase{ExpiryTimeMillis: ended}}
+	svc := &PaymentService{db: gormDB, entitlementService: NewEntitlementService(gormDB), playVerifier: fake}
 
 	orderID := uuid.New()
 	userID := uuid.New()
@@ -664,6 +681,33 @@ func TestPaymentService_HandlePlayRTDN_Revoked_RevokesSubscription(t *testing.T)
 	err := svc.HandlePlayRTDN(context.Background(), rtdnPayload(playNotifSubscriptionRevoked, "tok-sub", "monthly_premium"))
 
 	require.NoError(t, err)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// A revocation Google doesn't confirm (forged or stale) changes nothing.
+func TestPaymentService_HandlePlayRTDN_RevokedButActiveAtGoogle_NoOp(t *testing.T) {
+	gormDB, mock := setupMockDB(t)
+	active := strconv.FormatInt(time.Now().Add(24*time.Hour).UnixMilli(), 10)
+	fake := &fakePlayVerifier{sub: &PlaySubscriptionPurchase{ExpiryTimeMillis: active, AutoRenewing: true}}
+	svc := &PaymentService{db: gormDB, entitlementService: NewEntitlementService(gormDB), playVerifier: fake}
+
+	orderID := uuid.New()
+	userID := uuid.New()
+	packageID := uuid.New()
+	now := time.Now()
+
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "payments" WHERE transaction_id = $1 AND payment_type = $2`)).
+		WithArgs("tok-sub", "google_play", 1).
+		WillReturnRows(sqlmock.NewRows(paymentCols()).
+			AddRow(uuid.New(), orderID, "order-"+orderID.String(), &userID, "tok-sub", "settlement", "google_play", "39000.00", "", "", "{}", now, now))
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "orders" WHERE id = $1`)).
+		WithArgs(orderID, 1).
+		WillReturnRows(sqlmock.NewRows(orderCols()).
+			AddRow(orderID, userID, nil, packageID, 39000, models.OrderStatusPaid, now, now))
+
+	for _, typ := range []int{playNotifSubscriptionRevoked} {
+		require.NoError(t, svc.HandlePlayRTDN(context.Background(), rtdnPayload(typ, "tok-sub", "monthly_premium")))
+	}
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -721,7 +765,9 @@ func TestPaymentService_ReportExternalTransaction_ContentSuccess(t *testing.T) {
 	require.NotNil(t, fake.reportedReq.OneTimeTransaction)
 	assert.Equal(t, "ext-token-abc", fake.reportedReq.OneTimeTransaction.ExternalTransactionToken)
 	assert.Nil(t, fake.reportedReq.RecurringTransaction)
-	assert.Equal(t, "29000000000", fake.reportedReq.OriginalPreTaxAmount.PriceMicros)
+	// Rp 29.000 includes 11% tax.
+	assert.Equal(t, "26126000000", fake.reportedReq.OriginalPreTaxAmount.PriceMicros)
+	assert.Equal(t, "2874000000", fake.reportedReq.OriginalTaxAmount.PriceMicros)
 	assert.Equal(t, "IDR", fake.reportedReq.OriginalPreTaxAmount.Currency)
 	assert.Equal(t, "ID", fake.reportedReq.UserTaxAddress.RegionCode)
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -844,4 +890,14 @@ func TestPaymentService_ReportExternalTransaction_GoogleApiError(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestValidPurchaseToken(t *testing.T) {
+	assert.True(t, ValidPurchaseToken("abc.DEF_123-xyz"))
+	assert.False(t, ValidPurchaseToken(""))
+	assert.False(t, ValidPurchaseToken("abc/../../x"))
+	assert.False(t, ValidPurchaseToken("abc?x=1"))
+	assert.False(t, ValidPurchaseToken("abc:consume"))
+	assert.False(t, ValidPurchaseToken(strings.Repeat("a", 4097)))
+	assert.True(t, ValidPurchaseToken(strings.Repeat("a", 4096)))
 }

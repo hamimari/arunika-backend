@@ -67,6 +67,26 @@ func TestAdminUserService_ListUsers_WithSearch(t *testing.T) {
 	assert.Empty(t, users)
 }
 
+func TestAdminUserService_ListUsers_SearchByID(t *testing.T) {
+	db, mock := setupAdminUserDB(t)
+	svc := NewAdminUserService(db)
+	id := uuid.New()
+
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT count(*) FROM "parents" WHERE is_deleted = false AND id = $1`)).
+		WithArgs(id).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT * FROM "parents" WHERE is_deleted = false AND id = $1 ORDER BY created_at DESC LIMIT $2`)).
+		WithArgs(id, 20).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "email_address", "city", "created_at", "updated_at", "is_deleted"}).
+			AddRow(id, "Budi", "budi@example.com", "", time.Now(), time.Now(), false))
+
+	users, total, err := svc.ListUsers(" "+id.String()+" ", 1, 20)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), total)
+	require.Len(t, users, 1)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestAdminUserService_ListUsers_DBError(t *testing.T) {
 	db, mock := setupAdminUserDB(t)
 	svc := NewAdminUserService(db)

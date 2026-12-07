@@ -11,7 +11,9 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:-changeme}
       POSTGRES_DB: ${DB_NAME:-arunika}
     ports:
-      - "${DB_PORT:-5432}:5432"
+      # Loopback only: the dev port is for psql on this machine, and Docker's
+      # own iptables rules would otherwise publish it to the network.
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -47,7 +49,7 @@ services:
       # "redis:6379" regardless of what's published here. Mapped to 6380 on
       # the host because another, unrelated Redis container already owns the
       # host's 6379.
-      - "${REDIS_HOST_PORT:-6380}:6379"
+      - "127.0.0.1:${REDIS_HOST_PORT:-6380}:6379"
     volumes:
       - redisdata:/data
     healthcheck:

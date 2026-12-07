@@ -49,6 +49,11 @@ func OptionalAuthMiddleware(rdb *redis.Client) gin.HandlerFunc {
 			return
 		}
 
+		if _, hasRole := claims["role"]; hasRole {
+			c.Next()
+			return
+		}
+
 		expFloat, ok := claims["exp"].(float64)
 		if !ok || float64(time.Now().Unix()) > expFloat {
 			c.Next()

@@ -154,6 +154,11 @@ func TestGrantForPaidOrder_RenewalStacksFromPreviousExpiry(t *testing.T) {
 			sqlmock.AnyArg(), "premium", sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
+	// Subscribing clears the cart.
+	mock.ExpectBegin()
+	mock.ExpectExec(regexp.QuoteMeta(`DELETE FROM "cart_items" WHERE user_id = $1`)).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
 
 	require.NoError(t, svc.GrantForPaidOrder(gormDB, order))
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -163,7 +168,9 @@ func TestGrantForPaidOrder_RenewalStacksFromPreviousExpiry(t *testing.T) {
 
 func TestHandlePlayRTDN_Canceled_TurnsOffAutoRenew(t *testing.T) {
 	gormDB, mock := setupMockDB(t)
-	svc := &PaymentService{db: gormDB, entitlementService: NewEntitlementService(gormDB), playVerifier: &fakePlayVerifier{}}
+	// Google confirms auto-renew is off.
+	fake := &fakePlayVerifier{sub: &PlaySubscriptionPurchase{ExpiryTimeMillis: "4102444800000", AutoRenewing: false}}
+	svc := &PaymentService{db: gormDB, entitlementService: NewEntitlementService(gormDB), playVerifier: fake}
 
 	orderID := uuid.New()
 	userID := uuid.New()

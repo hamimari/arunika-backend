@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -53,6 +54,14 @@ type FakePlay struct {
 	// prefix a valid purchase — for suites outside this process (Playwright)
 	// that can't register tokens themselves.
 	acceptPrefix string
+
+	accounts map[string]string // product token -> obfuscatedExternalAccountId (cart order id)
+	skus     map[string]string // product token -> productId
+	consumed map[string]bool   // product tokens consumed through :consume
+
+	idPrices    map[string]int64 // one-time product SKU -> pre-tax IDR price
+	patched     map[string]int   // SKU -> number of price writes
+	patchErrors map[string]int   // SKU -> HTTP status a price write returns
 }
 
 // NewFakePlay starts the fake server bound to loopback only, for tests that
@@ -90,6 +99,12 @@ func newFakePlay(listenAddr, advertiseHost string) (*FakePlay, error) {
 		revokedTokens:  map[string]string{},
 		refuse:         map[string]int{},
 		orderTotals:    map[string]string{},
+		accounts:       map[string]string{},
+		skus:           map[string]string{},
+		consumed:       map[string]bool{},
+		idPrices:       map[string]int64{},
+		patched:        map[string]int{},
+		patchErrors:    map[string]int{},
 	}
 
 	listener, err := net.Listen("tcp", listenAddr)
@@ -145,6 +160,24 @@ func (f *FakePlay) Purchased(token string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.products[token] = 0
+}
+
+// PurchasedForOrder marks a cart purchase of sku as purchased, carrying
+// orderID the way the app passes it (applicationUserName ->
+// obfuscatedExternalAccountId). state is 0 purchased, 2 pending.
+func (f *FakePlay) PurchasedForOrder(token, sku, orderID string, state int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.products[token] = state
+	f.accounts[token] = orderID
+	f.skus[token] = sku
+}
+
+// Consumed reports whether the backend consumed the product purchase token.
+func (f *FakePlay) Consumed(token string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.consumed[token]
 }
 
 // Canceled marks a product purchase token as canceled.
@@ -237,6 +270,100 @@ func (f *FakePlay) Revoked(token string) string {
 	return f.revokedTokens[token]
 }
 
+// ─── One-time product prices ──────────────────────────────────────────────────
+
+// SetPlayPrice sets a product's pre-tax Indonesian price, as an edit in Play
+// Console would.
+func (f *FakePlay) SetPlayPrice(sku string, netIdr int64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.idPrices[sku] = netIdr
+}
+
+// PlayPrice returns a product's pre-tax price and how often it was written.
+func (f *FakePlay) PlayPrice(sku string) (netIdr int64, writes int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.idPrices[sku], f.patched[sku]
+}
+
+// RefusePriceWrite makes price writes for sku fail with the HTTP status.
+// A status of 0 lets them succeed again.
+func (f *FakePlay) RefusePriceWrite(sku string, status int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.patchErrors[sku] = status
+}
+
+func idrMoney(v int64) map[string]any {
+	return map[string]any{"currencyCode": "IDR", "units": strconv.FormatInt(v, 10)}
+}
+
+// convertPrice answers like Google does for Indonesia: the price unchanged and
+// no tax, although the purchase sheet adds PPN.
+func (f *FakePlay) convertPrice(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Price struct {
+			Units string `json:"units"`
+		} `json:"price"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	net, _ := strconv.ParseInt(body.Price.Units, 10, 64)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"regionVersion": map[string]any{"version": "2025/03"},
+		"convertedRegionPrices": map[string]any{"ID": map[string]any{
+			"regionCode": "ID", "price": idrMoney(net), "taxAmount": idrMoney(0),
+		}},
+	})
+}
+
+func (f *FakePlay) oneTimeProduct(w http.ResponseWriter, r *http.Request) {
+	sku := lastSegment(r.URL.Path)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if r.Method == http.MethodPatch {
+		if status := f.patchErrors[sku]; status != 0 {
+			writeJSON(w, status, map[string]any{"error": map[string]any{"message": "The caller does not have permission"}})
+			return
+		}
+		var body struct {
+			PurchaseOptions []struct {
+				Configs []struct {
+					RegionCode string `json:"regionCode"`
+					Price      struct {
+						Units string `json:"units"`
+					} `json:"price"`
+				} `json:"regionalPricingAndAvailabilityConfigs"`
+			} `json:"purchaseOptions"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		q := r.URL.Query()
+		if q.Get("updateMask") != "purchaseOptions" || q.Get("regionsVersion.version") == "" ||
+			len(body.PurchaseOptions) != 1 || len(body.PurchaseOptions[0].Configs) != 2 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]any{"message": "bad patch"}})
+			return
+		}
+		for _, c := range body.PurchaseOptions[0].Configs {
+			if c.RegionCode == "ID" {
+				f.idPrices[sku], _ = strconv.ParseInt(c.Price.Units, 10, 64)
+			}
+		}
+		f.patched[sku]++
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"productId": sku,
+		"purchaseOptions": []any{map[string]any{
+			"purchaseOptionId": "buy",
+			"state":            "ACTIVE",
+			"buyOption":        map[string]any{},
+			"regionalPricingAndAvailabilityConfigs": []any{
+				map[string]any{"regionCode": "US", "availability": "AVAILABLE", "price": map[string]any{"currencyCode": "USD", "units": "1"}},
+				map[string]any{"regionCode": "ID", "availability": "AVAILABLE", "price": idrMoney(f.idPrices[sku])},
+			},
+		}},
+	})
+}
+
 // ─── Serving ──────────────────────────────────────────────────────────────────
 
 func (f *FakePlay) handle(w http.ResponseWriter, r *http.Request) {
@@ -247,6 +374,15 @@ func (f *FakePlay) handle(w http.ResponseWriter, r *http.Request) {
 			"token_type":   "Bearer",
 			"expires_in":   3600,
 		})
+
+	case strings.HasSuffix(r.URL.Path, "/pricing:convertRegionPrices"):
+		f.convertPrice(w, r)
+
+	// Google spells the read path oneTimeProducts and the patch path
+	// onetimeproducts.
+	case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/oneTimeProducts/"),
+		r.Method == http.MethodPatch && strings.Contains(r.URL.Path, "/onetimeproducts/"):
+		f.oneTimeProduct(w, r)
 
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, ":refund") && strings.Contains(r.URL.Path, "/orders/"):
 		id := strings.TrimSuffix(lastSegment(r.URL.Path), ":refund")
@@ -311,6 +447,13 @@ func (f *FakePlay) handle(w http.ResponseWriter, r *http.Request) {
 		defer f.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"voidedPurchases": f.voided})
 
+	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, ":consume") && strings.Contains(r.URL.Path, "/purchases/products/"):
+		token := strings.TrimSuffix(lastSegment(r.URL.Path), ":consume")
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.consumed[token] = true
+		writeJSON(w, http.StatusOK, map[string]any{})
+
 	case strings.Contains(r.URL.Path, "/purchases/products/"):
 		token := lastSegment(r.URL.Path)
 		f.mu.Lock()
@@ -331,8 +474,10 @@ func (f *FakePlay) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"purchaseState": state,
-			"orderId":       "GPA.FAKE-" + token,
+			"purchaseState":               state,
+			"orderId":                     "GPA.FAKE-" + token,
+			"obfuscatedExternalAccountId": f.accounts[token],
+			"productId":                   f.skus[token],
 		})
 
 	case strings.Contains(r.URL.Path, "/purchases/subscriptions/"):
