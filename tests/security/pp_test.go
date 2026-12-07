@@ -518,7 +518,7 @@ func TestPpServerFieldsIgnored(t *testing.T) {
 		c["has_voice"], c["voice_ms"], c["voice_version"] = true, 9000, 7
 		c["anchor_item"], c["room_id"], c["needs_move"] = "i99", "r99", true
 		c["riddle_text"], c["riddle_audio_url"] = "palsu", "https://example.test/x.aac"
-		c["crosses_door"] = true
+		c["crosses_door"] = "door_palsu"
 	}
 	saved := k.SaveHunt(f, huntID, ppkit.HuntBody("A", 1, ppkit.Ticked, clues)).Want(http.StatusOK).Data()
 	first := saved["hunt"].(map[string]interface{})["clues"].([]interface{})[0].(map[string]interface{})
@@ -527,6 +527,7 @@ func TestPpServerFieldsIgnored(t *testing.T) {
 	assert.Equal(t, "i1", first["anchor_item"])
 	assert.Equal(t, "r1", first["room_id"])
 	assert.Equal(t, false, first["needs_move"])
+	assert.Nil(t, first["crosses_door"])
 	assert.Nil(t, first["riddle_text"])
 	assert.Nil(t, first["riddle_audio_url"])
 	assert.Zero(t, k.Count("SELECT count(*) FROM pp_clues WHERE voice_key IS NOT NULL OR needs_move"))

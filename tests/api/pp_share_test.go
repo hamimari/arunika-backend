@@ -461,3 +461,33 @@ func TestPpGuestCannotUseOwnerRoutes(t *testing.T) {
 	}
 	assert.Equal(t, "active", shareRowStatus(k, share))
 }
+
+func TestPpOpenRequestsAreCapped(t *testing.T) {
+	k := ppkit.New(t)
+	_, _, share := sharedHunt(k)
+	code := share["code"].(string)
+	for i := 0; i < 20; i++ {
+		k.Join(k.Family(), code, "Keluarga "+strconv.Itoa(i))
+	}
+	k.Lookup(k.Family(), code).Want(http.StatusNotFound)
+	assert.Equal(t, 20, k.Count("SELECT count(*) FROM pp_share_members WHERE status = 'requested'"))
+}
+
+func TestPpSnapshotDropsFullNameLabel(t *testing.T) {
+	k := ppkit.New(t)
+	owner := k.Family("Hamiz Pratama")
+	mapID := k.NewMap(owner, "dalam_rumah")
+	doc, rev := k.Doc(owner, mapID)
+	layer := ppkit.Layer(doc, "dalam")
+	layer["labels"] = []interface{}{
+		map[string]interface{}{"id": "l1", "text": "Kamar Hamiz Pratama", "x": 1, "y": 1, "by": "parent"},
+		map[string]interface{}{"id": "l2", "text": "Pojok baca", "x": 2, "y": 1, "by": "parent"},
+	}
+	k.SaveDoc(owner, mapID, rev, doc).Want(http.StatusOK)
+	hunt := k.ReadyHunt(owner, mapID)
+	share := k.Share(owner, hunt.ID)
+	require.Equal(t, "active", share["status"])
+	stored := k.Str("SELECT snapshot::text FROM pp_shares")
+	assert.NotContains(t, stored, "Pratama")
+	assert.Contains(t, stored, "Pojok baca")
+}

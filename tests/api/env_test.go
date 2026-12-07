@@ -74,6 +74,17 @@ func TestMain(m *testing.M) {
 		}
 	}
 
+	// Private files go to a throwaway folder too.
+	privateDir, err := os.MkdirTemp("", "arunika-private-test-")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "could not create private dir: %v\n", err)
+		os.Exit(1)
+	}
+	if err := os.Setenv("MEDIA_PRIVATE_LOCAL_DIR", privateDir); err != nil {
+		fmt.Fprintf(os.Stderr, "could not set MEDIA_PRIVATE_LOCAL_DIR: %v\n", err)
+		os.Exit(1)
+	}
+
 	ctx := context.Background()
 
 	if err := fixtures.StartPostgres(ctx); err != nil {
@@ -89,6 +100,7 @@ func TestMain(m *testing.M) {
 	play.Close()
 	google.Close()
 	fixtures.Terminate(ctx)
+	_ = os.RemoveAll(privateDir)
 	_ = os.RemoveAll(mediaDir)
 	os.Exit(code)
 }
