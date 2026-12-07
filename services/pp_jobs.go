@@ -13,8 +13,10 @@ import (
 )
 
 const (
-	ppBlobBatch       = 100
-	ppBlobMaxAttempts = 10
+	ppBlobBatch = 100
+	// From this many failures on, every further one is logged as an alert.
+	ppBlobAlertAttempts = 10
+	ppBlobMaxDelay      = 24 * time.Hour
 )
 
 // PpJobs is the periodic housekeeping. Every step is safe to repeat.
@@ -64,27 +66,36 @@ func (j *PpJobs) expireCodes(_ context.Context, now time.Time) error {
 		Updates(map[string]interface{}{"code_hash": nil, "code_expires_at": nil}).Error
 }
 
-// deleteBlobs retries a failed delete with a doubling delay and gives up, with
-// an alert in the log, after ten attempts. The row stays for a person.
+// blobDelay doubles from two minutes up to a day.
+func blobDelay(attempts int) time.Duration {
+	if attempts > 10 { // 2^11 minutes is already more than a day
+		return ppBlobMaxDelay
+	}
+	return min(time.Duration(1<<attempts)*time.Minute, ppBlobMaxDelay)
+}
+
+// deleteBlobs retries a failed delete for as long as it fails: a family's
+// recording is never abandoned.
 func (j *PpJobs) deleteBlobs(ctx context.Context, now time.Time) error {
 	var rows []struct {
 		ID       int64
 		Key      string
 		Attempts int
 	}
+	// Longest due first, so rows that keep failing cannot starve new ones.
 	err := j.db.Raw(`SELECT id, key, attempts FROM pp_blob_deletions
-		WHERE not_before <= ? AND attempts < ? ORDER BY id LIMIT ?`, now, ppBlobMaxAttempts, ppBlobBatch).Scan(&rows).Error
+		WHERE not_before <= ? ORDER BY not_before, id LIMIT ?`, now, ppBlobBatch).Scan(&rows).Error
 	if err != nil {
 		return err
 	}
 	for _, row := range rows {
 		if err := j.private.Delete(ctx, row.Key); err != nil {
 			attempts := row.Attempts + 1
-			if attempts >= ppBlobMaxAttempts {
-				slog.Error("pp: giving up on a file deletion", "blob_deletion_id", row.ID, "attempts", attempts)
+			if attempts >= ppBlobAlertAttempts {
+				slog.Error("pp: a file deletion keeps failing", "blob_deletion_id", row.ID, "attempts", attempts)
 			}
 			err = j.db.Exec("UPDATE pp_blob_deletions SET attempts = ?, not_before = ? WHERE id = ?",
-				attempts, now.Add(time.Duration(1<<attempts)*time.Minute), row.ID).Error
+				attempts, now.Add(blobDelay(attempts)), row.ID).Error
 			if err != nil {
 				return err
 			}

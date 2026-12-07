@@ -9,7 +9,8 @@ import (
 )
 
 // Push types (api-contract.md). Bodies never contain clue text, codes or child
-// names; a family label is chosen by the other parent and filter-checked.
+// names; a family label is chosen by the other parent and filter-checked, and is
+// pushed but never stored.
 const (
 	PushPpJoinRequest     = "pp_join_request"
 	PushPpJoinDecided     = "pp_join_decided"
@@ -22,20 +23,25 @@ const (
 )
 
 func (c *ppCore) push(userID uuid.UUID, kind, title, body, target string, linkID uuid.UUID) {
+	c.send(userID, kind, PushMessage{Title: title, Body: body}, target, linkID)
+}
+
+func (c *ppCore) send(userID uuid.UUID, kind string, msg PushMessage, target string, linkID uuid.UUID) {
 	if c.Notify == nil {
 		return
 	}
-	_, _, err := c.Notify.SendToUser(userID, kind, PushMessage{
-		Title: title, Body: body,
-		Data: map[string]string{"link_type": "pp", "target": target, "link_id": linkID.String()},
-	})
+	msg.Data = map[string]string{"link_type": "pp", "target": target, "link_id": linkID.String()}
+	_, _, err := c.Notify.SendToUser(userID, kind, msg)
 	if err != nil {
 		slog.Warn("pp: push failed", "type", kind, "id", linkID, "error", err)
 	}
 }
 
 func (c *ppCore) notifyJoinRequest(owner, shareID uuid.UUID, familyLabel, title string) {
-	c.push(owner, PushPpJoinRequest, "Permintaan main bareng", familyLabel+" ingin memainkan "+title+".", "share", shareID)
+	c.send(owner, PushPpJoinRequest, PushMessage{
+		Title: "Permintaan main bareng", Body: familyLabel + " ingin memainkan " + title + ".",
+		storedBody: "Ada keluarga yang ingin memainkan " + title + ".",
+	}, "share", shareID)
 }
 
 func (c *ppCore) notifyJoinDecided(guest, shareID uuid.UUID, approved bool) {

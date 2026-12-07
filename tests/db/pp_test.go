@@ -132,15 +132,26 @@ func TestPpBlobJobDeletes(t *testing.T) {
 	assert.Equal(t, []string{"pp/voice/stuck"}, ppStrings(t, db, "SELECT key FROM pp_blob_deletions"))
 	assert.Equal(t, 1, ppCount(t, db, "SELECT attempts FROM pp_blob_deletions"))
 
-	// Backed off, then retried; after ten failures it is left for a person.
+	// Backed off, then retried for as long as it fails, at most a day apart.
 	jobs.RunOnce(ctx, now)
 	assert.Equal(t, 1, store.failures)
 	for i := 0; i < 15; i++ {
 		now = now.Add(48 * time.Hour)
 		jobs.RunOnce(ctx, now)
 	}
-	assert.Equal(t, 10, store.failures)
-	assert.Equal(t, 10, ppCount(t, db, "SELECT attempts FROM pp_blob_deletions"))
+	assert.Equal(t, 16, store.failures)
+	assert.Equal(t, 16, ppCount(t, db, "SELECT attempts FROM pp_blob_deletions"))
+	jobs.RunOnce(ctx, now.Add(23*time.Hour))
+	assert.Equal(t, 16, store.failures)
+	jobs.RunOnce(ctx, now.Add(25*time.Hour))
+	assert.Equal(t, 17, store.failures)
+
+	// A very old row does not overflow the delay.
+	ppExec(t, db, "UPDATE pp_blob_deletions SET attempts = 100000, not_before = now()")
+	now = now.Add(100 * time.Hour)
+	jobs.RunOnce(ctx, now)
+	jobs.RunOnce(ctx, now.Add(25*time.Hour))
+	assert.Equal(t, 19, store.failures)
 }
 
 func TestPpPurgeDeletedMaps(t *testing.T) {
