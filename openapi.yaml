@@ -221,6 +221,54 @@ components:
                       draft: { $ref: "#/components/schemas/AngkaLevelContent" }
                       draft_rev: { type: integer }
   schemas:
+    ArCardFact:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string, maxLength: 160 }
+        icon: { type: string, enum: [fur, friends, water, food, home, star], default: star }
+        audio_url: { type: string, maxLength: 2048, description: Empty or an https URL }
+    ArCardContent:
+      type: object
+      description: Learning content of the card detail page. Every field is optional.
+      properties:
+        english_name: { type: string, maxLength: 60 }
+        english_audio_url: { type: string, maxLength: 2048, description: Empty or an https URL }
+        habitat: { type: string, maxLength: 24 }
+        food: { type: string, maxLength: 24 }
+        height: { type: string, maxLength: 24 }
+        facts:
+          type: array
+          maxItems: 5
+          items: { $ref: "#/components/schemas/ArCardFact" }
+    ArCardInput:
+      allOf:
+        - { $ref: "#/components/schemas/ArCardContent" }
+        - type: object
+          properties:
+            type: { type: string }
+            title: { type: string }
+            file_url: { type: string }
+            sound_url: { type: string }
+            short_code: { type: string }
+            description: { type: string }
+            image_url: { type: string }
+            printable_img: { type: string }
+            category_id: { type: string, format: uuid, nullable: true }
+            sub_category_id: { type: string, format: uuid, nullable: true }
+    ArCard:
+      allOf:
+        - { $ref: "#/components/schemas/ArCardInput" }
+        - type: object
+          properties:
+            id: { type: string }
+            is_unlocked: { type: boolean }
+    ArCardList:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/ArCard" }
     HurufStroke:
       type: object
       properties:
@@ -1385,6 +1433,11 @@ paths:
       summary: Create content ar-cards
       operationId: postadmin_content_ar_cards
       security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ArCardInput" }
       responses:
         "2XX":
           description: Success
@@ -1439,6 +1492,11 @@ paths:
       summary: Update content ar-cards
       operationId: putadmin_content_ar_cards_id
       security: [{ adminAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ArCardInput" }
       responses:
         "2XX":
           description: Success
@@ -3287,7 +3345,7 @@ paths:
           description: Success
           content:
             application/json:
-              schema: { type: object }
+              schema: { $ref: "#/components/schemas/ArCardList" }
         "4XX":
           description: Client error
           content:
@@ -3309,7 +3367,7 @@ paths:
           description: Success
           content:
             application/json:
-              schema: { type: object }
+              schema: { $ref: "#/components/schemas/ArCard" }
         "4XX":
           description: Client error
           content:

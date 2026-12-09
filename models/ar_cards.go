@@ -38,6 +38,13 @@ type ArCards struct {
 	PlayPriceGrossIdr *int64 `gorm:"-" json:"play_price_gross_idr,omitempty"`
 	Description       string `gorm:"type:text"                  json:"description"`
 	PrintableImg      string `gorm:"column:printable_img;type:text;default:''" json:"printable_img"`
+	// Learning content of the card detail page; see NormalizeContent.
+	EnglishName     string      `gorm:"column:english_name;type:text;not null;default:''"      json:"english_name"`
+	EnglishAudioURL string      `gorm:"column:english_audio_url;type:text;not null;default:''" json:"english_audio_url"`
+	Habitat         string      `gorm:"type:text;not null;default:''"                          json:"habitat"`
+	Food            string      `gorm:"type:text;not null;default:''"                          json:"food"`
+	Height          string      `gorm:"type:text;not null;default:''"                          json:"height"`
+	Facts           ArCardFacts `gorm:"type:jsonb;not null"                                    json:"facts"`
 	// Structured category FKs (from V12 migration)
 	CategoryID     *uuid.UUID      `gorm:"column:category_id;type:uuid"     json:"category_id,omitempty"`
 	SubCategoryID  *uuid.UUID      `gorm:"column:sub_category_id;type:uuid" json:"sub_category_id,omitempty"`
@@ -69,7 +76,8 @@ func FindAllCards(db *gorm.DB, categoryID, subCategoryID string) ([]ArCards, err
 		query = query.Where("sub_category_id = ?", subCategoryID)
 	}
 	var cards []ArCards
-	if err := query.Find(&cards).Error; err != nil {
+	// A stable order, so a card keeps its place ("Kartu 12 dari 40").
+	if err := query.Order("created_at, id").Find(&cards).Error; err != nil {
 		return nil, err
 	}
 	return cards, nil
