@@ -111,6 +111,9 @@ func (s *AdminContentService) GetArCard(id string) (*AdminArCardView, error) {
 
 func (s *AdminContentService) CreateArCard(input models.ArCards) (*models.ArCards, error) {
 	input.ID = uuid.NewString()
+	if err := input.NormalizeContent(); err != nil {
+		return nil, err
+	}
 	if err := s.db.Create(&input).Error; err != nil {
 		return nil, err
 	}
@@ -118,6 +121,9 @@ func (s *AdminContentService) CreateArCard(input models.ArCards) (*models.ArCard
 }
 
 func (s *AdminContentService) UpdateArCard(id string, input models.ArCards) (*models.ArCards, error) {
+	if err := input.NormalizeContent(); err != nil {
+		return nil, err
+	}
 	var item models.ArCards
 	if err := s.db.Where("id = ?", id).First(&item).Error; err != nil {
 		return nil, errors.New("not found")
@@ -125,6 +131,7 @@ func (s *AdminContentService) UpdateArCard(id string, input models.ArCards) (*mo
 	if err := s.db.Model(&item).Select(
 		"type", "title", "file_url", "sound_url", "short_code", "image_url", "printable_img",
 		"description", "category_id", "sub_category_id",
+		"english_name", "english_audio_url", "habitat", "food", "height", "facts",
 	).Updates(input).Error; err != nil {
 		return nil, err
 	}

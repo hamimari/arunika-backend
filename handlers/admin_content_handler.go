@@ -162,6 +162,10 @@ func (h *AdminContentHandler) CreateArCard(c *gin.Context) {
 		return
 	}
 	item, err := h.svc.CreateArCard(input)
+	if errors.Is(err, models.ErrInvalidCardContent) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -176,6 +180,10 @@ func (h *AdminContentHandler) UpdateArCard(c *gin.Context) {
 		return
 	}
 	item, err := h.svc.UpdateArCard(c.Param("id"), input)
+	if errors.Is(err, models.ErrInvalidCardContent) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 		return
