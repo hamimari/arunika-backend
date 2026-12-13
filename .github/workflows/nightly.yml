@@ -13,7 +13,7 @@ on:
         default: "3"
 
 env:
-  GO_VERSION: "1.26"
+  GO_VERSION: "1.26.12"
   RUNS: ${{ github.event.inputs.runs || '3' }}
 
 jobs:
