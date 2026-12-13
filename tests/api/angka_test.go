@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"testing"
 	"time"
 
@@ -1117,7 +1118,7 @@ func TestAngka_Tebalkan(t *testing.T) {
 	notOn := env.POST("/children/"+child+"/angka/tracing/2/complete", user.Token, nil)
 	assert.Equal(t, http.StatusNotFound, notOn.Code)
 	assert.Equal(t, "NOT_TRACEABLE", notOn.JSON()["code"])
-	assert.Equal(t, http.StatusNotFound, env.POST("/children/"+child+"/angka/tracing/10/complete", user.Token, nil).Code)
+	assert.Equal(t, http.StatusPaymentRequired, env.POST("/children/"+child+"/angka/tracing/10/complete", user.Token, nil).Code, "10 is its own, paid, number")
 
 	fixtures.NewSubscription(t, env.DB, parentOf(t, env, user))
 	ten := env.GET("/learn/angka/numbers/10", user.Token).Data()["tebalkan"].(map[string]interface{})
@@ -1138,4 +1139,122 @@ func TestAngka_Tebalkan(t *testing.T) {
 	var left int64
 	env.DB.Model(&models.AngkaTracingProgress{}).Where("child_id = ?", child).Count(&left)
 	assert.Zero(t, left)
+}
+
+// addNumber adds n, fills it in and publishes it.
+func addNumber(t *testing.T, env *Env, admin string, n int, object string) {
+	t.Helper()
+	res := env.POST("/admin/angka/numbers", admin, map[string]interface{}{"value": n})
+	require.Equal(t, http.StatusCreated, res.Code, string(res.Body))
+	row := numberRow(t, env, admin, n)
+	draft := row["draft"].(map[string]interface{})
+	draft["name"] = fmt.Sprintf("angka %d", n)
+	draft["audio_asset_id"] = numberRow(t, env, admin, 1)["draft"].(map[string]interface{})["audio_asset_id"]
+	draft["object_id"] = object
+	require.Equal(t, http.StatusOK, env.PUT(fmt.Sprintf("/admin/angka/numbers/%d/draft", n), admin,
+		map[string]interface{}{"draft": draft, "draft_rev": row["draft_rev"]}).Code)
+	pub := env.POST(fmt.Sprintf("/admin/angka/numbers/%d/publish", n), admin, nil)
+	require.Equal(t, http.StatusNoContent, pub.Code, string(pub.Body))
+}
+
+func partDigits(t *testing.T, env *Env, token string, n int) []int {
+	t.Helper()
+	res := env.GET(fmt.Sprintf("/learn/angka/numbers/%d", n), token)
+	require.Equal(t, http.StatusOK, res.Code, string(res.Body))
+	tb, _ := res.Data()["tebalkan"].(map[string]interface{})
+	if tb == nil {
+		return nil
+	}
+	out := []int{}
+	for _, p := range tb["parts"].([]interface{}) {
+		out = append(out, num(p.(map[string]interface{})["digit"]))
+	}
+	return out
+}
+
+func TestAngka_MoreNumbers(t *testing.T) {
+	env := NewAPIEnv(t)
+	_, admin := adminSession(t, env)
+	apel := angkaObject(t, env, admin, "apel")
+	publishNumbers(t, env, admin, 12, apel)
+
+	for _, bad := range []int{-1, 100} {
+		res := env.POST("/admin/angka/numbers", admin, map[string]interface{}{"value": bad})
+		assert.Equal(t, http.StatusUnprocessableEntity, res.Code, "%d", bad)
+		assert.Equal(t, "NUMBER_OUT_OF_RANGE", res.JSON()["code"])
+	}
+	there := env.POST("/admin/angka/numbers", admin, map[string]interface{}{"value": 7})
+	assert.Equal(t, http.StatusConflict, there.Code)
+	assert.Equal(t, "NUMBER_EXISTS", there.JSON()["code"])
+	assert.Equal(t, http.StatusBadRequest, env.POST("/admin/angka/numbers", admin, map[string]interface{}{}).Code)
+
+	res := env.POST("/admin/angka/numbers", admin, map[string]interface{}{"value": 99})
+	require.Equal(t, http.StatusCreated, res.Code, string(res.Body))
+	assert.Equal(t, "draft", res.Data()["status"])
+	assert.Equal(t, false, res.Data()["is_free"])
+
+	addNumber(t, env, admin, 23, apel)
+	require.Equal(t, http.StatusNoContent, traceable(t, env, admin, 1, nil).Code)
+	require.Equal(t, http.StatusNoContent, traceable(t, env, admin, 2, nil).Code)
+
+	user := env.Register(t)
+	child := firstChild(t, env, user)
+	complete := func(n int) *Response {
+		return env.POST(fmt.Sprintf("/children/%s/angka/tracing/%d/complete", child, n), user.Token, nil)
+	}
+	fixtures.NewSubscription(t, env.DB, parentOf(t, env, user))
+
+	// 3 has no guide yet, so 23 can't be traced.
+	assert.Nil(t, partDigits(t, env, user.Token, 23))
+	assert.Equal(t, http.StatusNotFound, complete(23).Code)
+	require.Equal(t, http.StatusNoContent, traceable(t, env, admin, 3, nil).Code)
+	assert.Equal(t, []int{2, 3}, partDigits(t, env, user.Token, 23))
+	assert.Equal(t, []int{1, 1}, partDigits(t, env, user.Token, 11))
+	assert.Equal(t, []int{1, 2}, partDigits(t, env, user.Token, 12))
+
+	m := env.GET("/learn/angka/manifest?child_id="+child, user.Token).Data()
+	tracing := map[int]interface{}{}
+	for _, raw := range m["numbers"].([]interface{}) {
+		n := raw.(map[string]interface{})
+		tracing[num(n["value"])] = n["tracing"]
+	}
+	assert.Equal(t, map[string]interface{}{"min_age": 4.0}, tracing[23])
+	assert.NotNil(t, tracing[12])
+	assert.Nil(t, tracing[10], "0 has no guide")
+
+	// 12 and 21-style twins are separate: only the number traced is kept.
+	done := complete(12)
+	require.Equal(t, http.StatusOK, done.Code, string(done.Body))
+	assert.Equal(t, []interface{}{12.0}, done.Data()["tracing_done"])
+	done = complete(23)
+	require.Equal(t, http.StatusOK, done.Code, string(done.Body))
+	assert.Equal(t, []interface{}{12.0, 23.0}, done.Data()["tracing_done"])
+	assert.Equal(t, http.StatusNotFound, complete(100).Code)
+}
+
+// The ✓ on 10 used to come from the records of 1 and 0; V77 keeps it.
+func TestAngka_MigrationKeepsTheDoneMarkOnTen(t *testing.T) {
+	env := NewAPIEnv(t)
+	both, one := env.Register(t), env.Register(t)
+	record := func(u *Account, digit int) {
+		require.NoError(t, env.DB.Exec(
+			"INSERT INTO angka_tracing_progress (child_id, digit, completed_at) VALUES (?, ?, NOW())",
+			firstChild(t, env, u), digit).Error)
+	}
+	record(both, 1)
+	record(both, 0)
+	record(one, 1)
+
+	sql, err := os.ReadFile("../../db/migrations/V77__more_angka_numbers.sql")
+	require.NoError(t, err)
+	require.NoError(t, env.DB.Exec(string(sql)).Error, "safe to run again")
+
+	digits := func(u *Account) []int {
+		var out []int
+		require.NoError(t, env.DB.Model(&models.AngkaTracingProgress{}).Where("child_id = ?", firstChild(t, env, u)).
+			Order("digit").Pluck("digit", &out).Error)
+		return out
+	}
+	assert.Equal(t, []int{0, 1, 10}, digits(both))
+	assert.Equal(t, []int{1}, digits(one))
 }

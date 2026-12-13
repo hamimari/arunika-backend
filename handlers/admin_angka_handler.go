@@ -35,6 +35,10 @@ func adminAngkaFail(c *gin.Context, err error) {
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error(), "code": "LEVEL_NOT_FOUND"})
 	case errors.Is(err, services.ErrVersionNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error(), "code": "VERSION_NOT_FOUND"})
+	case errors.Is(err, services.ErrAngkaNumberExists):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "NUMBER_EXISTS"})
+	case errors.Is(err, services.ErrAngkaNumberOutOfRange):
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error(), "code": "NUMBER_OUT_OF_RANGE"})
 	case errors.Is(err, services.ErrDraftConflict):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "DRAFT_CONFLICT"})
 	case errors.Is(err, services.ErrObjectInUse):
@@ -194,6 +198,27 @@ func (h *AdminAngkaHandler) DeleteObject(c *gin.Context) {
 func (h *AdminAngkaHandler) ListNumbers(c *gin.Context) {
 	rows, err := h.service.ListNumbers()
 	angkaOK(c, rows, err)
+}
+
+// CreateNumber handles POST /admin/angka/numbers.
+func (h *AdminAngkaHandler) CreateNumber(c *gin.Context) {
+	adminID, isOK := h.admin(c)
+	if !isOK {
+		return
+	}
+	var req struct {
+		Value *int `json:"value" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	d, err := h.service.CreateNumber(adminID, *req.Value)
+	if err != nil {
+		adminAngkaFail(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"data": d})
 }
 
 // SaveNumberDraft handles PUT /admin/angka/numbers/:value/draft.

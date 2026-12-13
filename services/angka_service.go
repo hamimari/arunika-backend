@@ -344,14 +344,8 @@ func (s *AngkaService) Manifest(userID uuid.UUID, childID *uuid.UUID) (*AngkaMan
 			Value: n.Value, Name: c.Name,
 			IsFree: n.IsFree, Locked: !n.IsFree && !premium,
 		}
-		if tracingOn(n.Value, c) {
-			m.Numbers[i].Tracing = &ManifestNumberTrace{MinAge: c.Tebalkan.MinAge}
-		} else if n.Value == 10 {
-			one, okOne := contents[1]
-			zero, okZero := contents[0]
-			if okOne && okZero && tracingOn(1, one) && tracingOn(0, zero) {
-				m.Numbers[i].Tracing = &ManifestNumberTrace{MinAge: one.Tebalkan.MinAge}
-			}
+		if first := tracingSettings(n.Value, contents); first != nil {
+			m.Numbers[i].Tracing = &ManifestNumberTrace{MinAge: first.MinAge}
 		}
 	}
 	for i, lv := range l.levels {
@@ -399,8 +393,8 @@ func (s *AngkaService) canAccess(userID uuid.UUID, isFree bool) error {
 	return nil
 }
 
-// AngkaNumberView is a Kenal Angka card. Tebalkan is its tracing guide; 10
-// is traced as Parts (1, then 0), with the settings of 1.
+// AngkaNumberView is a Kenal Angka card. Tebalkan is its tracing guide; a
+// two-digit number is traced as Parts, its digits in order.
 type AngkaNumberView struct {
 	Value      int                `json:"value"`
 	Name       string             `json:"name"`
@@ -427,35 +421,65 @@ type AngkaTracePart struct {
 	Strokes []models.LetterStroke `json:"strokes"`
 }
 
-// tebalkanView is the tracing of value, or nil when it can't be traced.
-func (s *AngkaService) tebalkanView(value int, c models.AngkaNumberContent) (*AngkaTebalkanView, error) {
-	view := func(t *models.AngkaTebalkan) *AngkaTebalkanView {
-		return &AngkaTebalkanView{
-			Strokes: t.Strokes, Tolerance: t.Tolerance, MirrorOK: t.MirrorOK,
-			EnforceDirection: t.EnforceDirection, MinAge: t.MinAge, Feedback: t.Feedback,
+// digitsOf is the tens and units digit of a two-digit number.
+func digitsOf(value int) []int { return []int{value / 10, value % 10} }
+
+// tracingSettings is the guide whose settings value is traced with: its own
+// for a digit, its first digit's for a two-digit number. Nil when value can't
+// be traced. contents holds the published numbers by value.
+func tracingSettings(value int, contents map[int]models.AngkaNumberContent) *models.AngkaTebalkan {
+	if value < 10 {
+		if c, ok := contents[value]; ok && tracingOn(value, c) {
+			return c.Tebalkan
+		}
+		return nil
+	}
+	for _, d := range digitsOf(value) {
+		if c, ok := contents[d]; !ok || !tracingOn(d, c) {
+			return nil
 		}
 	}
-	if tracingOn(value, c) {
-		return view(c.Tebalkan), nil
+	return contents[value/10].Tebalkan
+}
+
+// digitContents is the published content value's tracing is drawn from.
+func (s *AngkaService) digitContents(value int) (map[int]models.AngkaNumberContent, error) {
+	values := []int{value}
+	if value >= 10 {
+		values = digitsOf(value)
 	}
-	if value != 10 {
-		return nil, nil
-	}
-	nums, err := visibleNumbers(s.db, "value IN ?", []int{0, 1})
+	nums, err := visibleNumbers(s.db, "value IN ?", values)
 	if err != nil {
 		return nil, err
 	}
-	parts := map[int]models.AngkaNumberContent{}
+	out := map[int]models.AngkaNumberContent{}
 	for _, n := range nums {
-		parts[n.Value] = parseNumber(n.Content)
+		out[n.Value] = parseNumber(n.Content)
 	}
-	one, zero := parts[1], parts[0]
-	if !tracingOn(1, one) || !tracingOn(0, zero) {
+	return out, nil
+}
+
+// tebalkanView is the tracing of value, or nil when it can't be traced. A
+// two-digit number is composed from the guides of its digits.
+func (s *AngkaService) tebalkanView(value int) (*AngkaTebalkanView, error) {
+	contents, err := s.digitContents(value)
+	if err != nil {
+		return nil, err
+	}
+	t := tracingSettings(value, contents)
+	if t == nil {
 		return nil, nil
 	}
-	v := view(one.Tebalkan)
-	v.Strokes = []models.LetterStroke{}
-	v.Parts = []AngkaTracePart{{Digit: 1, Strokes: one.Tebalkan.Strokes}, {Digit: 0, Strokes: zero.Tebalkan.Strokes}}
+	v := &AngkaTebalkanView{
+		Strokes: t.Strokes, Tolerance: t.Tolerance, MirrorOK: t.MirrorOK,
+		EnforceDirection: t.EnforceDirection, MinAge: t.MinAge, Feedback: t.Feedback,
+	}
+	if value >= 10 {
+		v.Strokes = []models.LetterStroke{}
+		for _, d := range digitsOf(value) {
+			v.Parts = append(v.Parts, AngkaTracePart{Digit: d, Strokes: contents[d].Tebalkan.Strokes})
+		}
+	}
 	return v, nil
 }
 
@@ -478,30 +502,34 @@ func tracedDigits(tx *gorm.DB, childID uuid.UUID) ([]int, error) {
 	return out, err
 }
 
-// ErrNotTraceable is a digit with no published tracing (404).
-var ErrNotTraceable = errors.New("this digit cannot be traced")
+// ErrNotTraceable is a number with no published tracing (404).
+var ErrNotTraceable = errors.New("this number cannot be traced")
 
-// CompleteTracing records that the child traced digit (0–9). The digit's
-// number must be visible, traceable and accessible to the caller.
-func (s *AngkaService) CompleteTracing(userID, childID uuid.UUID, digit int) ([]int, error) {
+// CompleteTracing records that the child traced value, and only that number.
+// It must be visible, traceable and accessible to the caller.
+func (s *AngkaService) CompleteTracing(userID, childID uuid.UUID, value int) ([]int, error) {
 	if err := s.ownedChild(userID, childID); err != nil {
 		return nil, err
 	}
-	if digit < 0 || digit > 9 {
-		return nil, ErrNotTraceable
-	}
-	nums, err := visibleNumbers(s.db, "value = ?", digit)
+	nums, err := visibleNumbers(s.db, "value = ?", value)
 	if err != nil {
 		return nil, err
 	}
-	if len(nums) == 0 || !tracingOn(digit, parseNumber(nums[0].Content)) {
+	if len(nums) == 0 {
+		return nil, ErrNotTraceable
+	}
+	contents, err := s.digitContents(value)
+	if err != nil {
+		return nil, err
+	}
+	if tracingSettings(value, contents) == nil {
 		return nil, ErrNotTraceable
 	}
 	if err := s.canAccess(userID, nums[0].IsFree); err != nil {
 		return nil, err
 	}
 	if err := s.db.Clauses(clause.OnConflict{DoNothing: true}).Create(&models.AngkaTracingProgress{
-		ChildID: childID, Digit: digit, CompletedAt: s.now(),
+		ChildID: childID, Digit: value, CompletedAt: s.now(),
 	}).Error; err != nil {
 		return nil, err
 	}
@@ -543,7 +571,7 @@ func (s *AngkaService) Number(userID uuid.UUID, value int) (*AngkaNumberView, er
 	if v.CountAudio, err = countAudio(s.db, s.assets, n.Value); err != nil {
 		return nil, err
 	}
-	v.Tebalkan, err = s.tebalkanView(n.Value, c)
+	v.Tebalkan, err = s.tebalkanView(n.Value)
 	return v, err
 }
 
