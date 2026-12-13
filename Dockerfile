@@ -18,7 +18,7 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
     go build -ldflags="-w -s" -o /app/server .
 
 # ─── Stage 2: Run ─────────────────────────────────────────────────────────────
-FROM alpine:3.20
+FROM alpine:3.25
 
 # ca-certificates: needed for HTTPS calls (Midtrans, Firebase, etc.)
 # tzdata: needed for proper timezone handling
