@@ -40,7 +40,7 @@ var (
 
 // Publish limits (PRD BO-2, BO-3; design D6).
 const (
-	angkaMaxNumber    = 20
+	angkaMaxNumber    = 20 // highest count a level can ask
 	angkaMinQuestions = 5
 	angkaMaxQuestions = 20
 	// Wrong tries kept per question; after that only the right answer is

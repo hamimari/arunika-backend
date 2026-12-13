@@ -506,9 +506,44 @@ func (s *AngkaAdminService) numberRows(tx *gorm.DB, where string, args ...interf
 	return out, nil
 }
 
-// ListNumbers returns numbers 0–20 with their drafts (the tab edits inline).
+// ListNumbers returns every number with its draft (the tab edits inline).
 func (s *AngkaAdminService) ListNumbers() ([]AdminNumberDraft, error) {
 	return s.numberRows(s.db, "")
+}
+
+// Kenal Angka has its own range: levels still count to angkaMaxNumber only.
+const angkaMaxKenalNumber = 99
+
+var (
+	ErrAngkaNumberExists     = errors.New("this number already exists")
+	ErrAngkaNumberOutOfRange = fmt.Errorf("a number must be from 0 to %d", angkaMaxKenalNumber)
+)
+
+// CreateNumber adds a number as an unpublished, paid draft.
+func (s *AngkaAdminService) CreateNumber(adminID uuid.UUID, value int) (*AdminNumberDraft, error) {
+	if value < 0 || value > angkaMaxKenalNumber {
+		return nil, ErrAngkaNumberOutOfRange
+	}
+	var out *AdminNumberDraft
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		c := models.AngkaNumberContent{}
+		normalizeNumber(&c)
+		n := models.AngkaNumber{Value: value, Draft: models.ToJSONB(c), UpdatedBy: &adminID}
+		res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&n)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrAngkaNumberExists
+		}
+		if err := s.audit.Record(tx, adminID, AuditDraftSave, AuditEntityAngkaNumber, fmt.Sprint(value), nil, c); err != nil {
+			return err
+		}
+		var err error
+		out, err = s.numberDraft(tx, value)
+		return err
+	})
+	return out, err
 }
 
 func lockNumber(tx *gorm.DB, value int) (*models.AngkaNumber, error) {

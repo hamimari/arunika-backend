@@ -33,7 +33,7 @@ type AngkaObject struct {
 
 func (AngkaObject) TableName() string { return "angka_objects" }
 
-// AngkaNumber is one Kenal Angka card, 1–20.
+// AngkaNumber is one Kenal Angka card, 0–99.
 type AngkaNumber struct {
 	Value     int        `gorm:"primaryKey;autoIncrement:false" json:"value"`
 	IsFree    bool       `gorm:"not null;default:false"         json:"is_free"`
@@ -258,7 +258,8 @@ type AngkaQuestionResult struct {
 
 func (AngkaQuestionResult) TableName() string { return "angka_question_results" }
 
-// AngkaTracingProgress records that a child traced a digit.
+// AngkaTracingProgress records that a child traced a number. Digit holds the
+// number, 0–99; the name is from when only digits could be traced.
 type AngkaTracingProgress struct {
 	ChildID     uuid.UUID `gorm:"type:uuid;primaryKey"`
 	Digit       int       `gorm:"type:smallint;primaryKey;autoIncrement:false"`
