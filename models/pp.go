@@ -6,7 +6,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// Peta Petualangan (V79). Columns with a database default of TRUE carry no
+// Peta Petualangan (V81). Columns with a database default of TRUE carry no
 // gorm default tag, so a false value is always written.
 
 const (

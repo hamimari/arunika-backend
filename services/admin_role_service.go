@@ -31,7 +31,7 @@ type AdminView struct {
 	ID    uuid.UUID `json:"id"`
 	Email string    `json:"email"`
 	Role  string    `json:"role"`
-	// FeatureRoles are the per-feature grants (V79), never null.
+	// FeatureRoles are the per-feature grants (V81), never null.
 	FeatureRoles []string `json:"feature_roles" gorm:"-"`
 }
 
