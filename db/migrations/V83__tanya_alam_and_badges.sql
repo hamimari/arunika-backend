@@ -1,4 +1,4 @@
--- V72: Tanya Alam (nature identification) and the generic child badge system.
+-- V83: Tanya Alam (nature identification) and the generic child badge system.
 -- Plan: arunika_app openspec/changes/add-tanya-alam.
 
 -- ── Legacy badges out (V9, V10: tracing / counting, keyed to the parent) ────

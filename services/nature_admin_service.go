@@ -441,10 +441,6 @@ func (s *NatureAdminService) CreateSpecies(adminID uuid.UUID, in SpeciesSaveInpu
 	return s.GetSpecies(id)
 }
 
-func isUniqueViolation(err error) bool {
-	return err != nil && (strings.Contains(err.Error(), "23505") || strings.Contains(err.Error(), "duplicate key"))
-}
-
 func (s *NatureAdminService) checkCard(tx *gorm.DB, id uuid.UUID) error {
 	var n int64
 	if err := tx.Table("ar_cards").Where("id = ?", id).Count(&n).Error; err != nil {

@@ -113,7 +113,7 @@ func TestNatureAdmin_BadgesAndMissions(t *testing.T) {
 	res = env.GET("/admin/nature/missions", reviewer)
 	require.Equal(t, http.StatusOK, res.Code, string(res.Body))
 	rows := res.JSON()["data"].([]interface{})
-	require.NotEmpty(t, rows, "V72 seeds the weekly missions")
+	require.NotEmpty(t, rows, "V83 seeds the weekly missions")
 	mid := rows[0].(map[string]interface{})["id"].(string)
 	assert.Equal(t, http.StatusForbidden, env.PATCH("/admin/nature/missions/"+mid, reviewer, map[string]bool{"active": false}).Code)
 	assert.Equal(t, http.StatusNoContent, env.PATCH("/admin/nature/missions/"+mid, approver, map[string]bool{"active": false}).Code)

@@ -1,4 +1,4 @@
--- V71: backoffice roles become admin / approver / reviewer.
+-- V82: backoffice roles become admin / approver / reviewer.
 -- publisher -> admin (so the existing account keeps full access), editor -> reviewer.
 
 ALTER TABLE admin_users DROP CONSTRAINT IF EXISTS admin_users_role_check;
