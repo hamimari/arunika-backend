@@ -320,11 +320,12 @@ func ValidateContentPayload(typ string, p map[string]interface{}) []FieldError {
 		if l, _ := momenStr(p, "landmark_label"); runeLen(l) < 2 || runeLen(l) > 40 {
 			fail("landmark_label", "must be 2 to 40 characters")
 		}
-		for _, c := range []string{"sky", "path", "path_edge", "path_done"} {
+		for _, c := range []string{"sky", "path", "path_edge", "path_done", "ink", "chip"} {
 			if v, _ := p[c].(string); !momenThemeColor.MatchString(v) {
 				fail(c, "must be a colour like #FFF8F1")
 			}
 		}
+		months("label_y", 100, 400)
 		for _, k := range momenMapImages {
 			v, _ := p[k].(string)
 			if u, err := url.Parse(v); err != nil || u.Scheme != "https" || u.Host == "" || len(v) > 500 {

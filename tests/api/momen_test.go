@@ -446,9 +446,12 @@ func TestMomen_SettingsDriveLinkHeartbeatContentAndEvents(t *testing.T) {
 	assert.Len(t, c.Data()["themes"], 6)
 	maps, ok := c.Data()["map_themes"].([]interface{})
 	require.True(t, ok, "map_themes")
-	require.Len(t, maps, 2)
+	require.Len(t, maps, 8, "one landscape for every year of age")
 	first := maps[0].(map[string]interface{})
 	assert.EqualValues(t, 1, first["year"])
+	assert.Equal(t, "#3F7A1F", first["ink"])
+	assert.EqualValues(t, 262, first["label_y"])
+	assert.Equal(t, "Langit malam", maps[7].(map[string]interface{})["name"])
 	assert.Equal(t, "https://media.haloarunika.com/momen/map/year-1/scenery.svg", first["scenery_url"])
 	months := map[string]interface{}{}
 	for _, e := range c.Data()["events"].([]interface{}) {
@@ -658,7 +661,7 @@ func TestMomen_AdminContentUsageAndSupport(t *testing.T) {
 
 	// Only one live landscape per year of age.
 	clash := map[string]interface{}{"type": "map_theme", "payload": map[string]interface{}{"year": 1, "name": "Pantai", "landmark_label": "Ulang tahun ke-1",
-		"sky": "#CFEAF7", "path": "#F6E6C8", "path_edge": "#E9D3AE", "path_done": "#F3C99A",
+		"sky": "#CFEAF7", "path": "#F6E6C8", "path_edge": "#E9D3AE", "path_done": "#F3C99A", "ink": "#3F7A1F", "chip": "#FFFFFF", "label_y": 262,
 		"scenery_url": "https://media.example.com/s.svg", "cloud_url": "https://media.example.com/c.svg", "butterfly_url": "https://media.example.com/b.svg",
 		"balloons_url": "https://media.example.com/n.svg", "landmark_url": "https://media.example.com/l.svg"}}
 	draft := env.POST("/admin/momen/content", admin, clash)
@@ -761,5 +764,5 @@ func TestMomen_AccountDeletionRemovesEverything(t *testing.T) {
 	}
 	var content int64
 	require.NoError(t, env.DB.Table("momen_content").Count(&content).Error)
-	assert.EqualValues(t, 28, content, "bundled content stays")
+	assert.EqualValues(t, 34, content, "bundled content stays")
 }
