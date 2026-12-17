@@ -91,6 +91,9 @@ func TestValidateContentPayload(t *testing.T) {
 		"event":    {"key": "aqiqah", "name": "Aqiqah", "when_label": "hari ke-7", "note": "Umumnya keluarga muslim", "illustration_asset_id": nil},
 		"reminder": {"trigger": "monthly", "text": "{nama} genap {n} bulan hari ini!", "min_months": 1.0, "max_months": 24.0, "cap_days": 28.0, "send_hour": 9.0},
 		"theme":    {"key": "krem", "name": "Krem", "bg": "#FFF8F1", "ink": "#231F1C", "accent": "#C8581A", "sticker_set": "angka", "tier": "free"},
+		"map_theme": {"year": 1.0, "name": "Kebun", "landmark_label": "Ulang tahun ke-1", "sky": "#CFEAF7", "path": "#F6E6C8", "path_edge": "#E9D3AE", "path_done": "#F3C99A",
+			"scenery_url": "https://media.example.com/s.svg", "cloud_url": "https://media.example.com/c.svg", "butterfly_url": "https://media.example.com/b.svg",
+			"balloons_url": "https://media.example.com/n.svg", "landmark_url": "https://media.example.com/l.svg"},
 	}
 	for typ, p := range good {
 		assert.Empty(t, ValidateContentPayload(typ, p), typ)
@@ -133,6 +136,23 @@ func TestValidateContentPayload(t *testing.T) {
 		{"theme tier", "theme", func(p map[string]interface{}) { p["tier"] = "gold" }, "payload.tier", ""},
 		{"theme name", "theme", func(p map[string]interface{}) { p["name"] = "K" }, "payload.name", ""},
 	}
+	cases = append(cases, []struct {
+		name  string
+		typ   string
+		edit  func(map[string]interface{})
+		field string
+		msg   string
+	}{
+		{"map year zero", "map_theme", func(p map[string]interface{}) { p["year"] = 0.0 }, "payload.year", ""},
+		{"map year nine", "map_theme", func(p map[string]interface{}) { p["year"] = 9.0 }, "payload.year", ""},
+		{"map colour", "map_theme", func(p map[string]interface{}) { p["sky"] = "blue" }, "payload.sky", ""},
+		{"map http image", "map_theme", func(p map[string]interface{}) { p["scenery_url"] = "http://media.example.com/s.svg" }, "payload.scenery_url", ""},
+		{"map missing image", "map_theme", func(p map[string]interface{}) { delete(p, "landmark_url") }, "payload.landmark_url", ""},
+		{"event month out of range", "event", func(p map[string]interface{}) { p["month"] = 97.0 }, "payload.month", ""},
+		{"event month not a number", "event", func(p map[string]interface{}) { p["month"] = "7" }, "payload.month", ""},
+	}...)
+	assert.Empty(t, ValidateContentPayload("event", clone("event", func(p map[string]interface{}) { p["month"] = 0.0 })))
+	assert.Empty(t, ValidateContentPayload("event", clone("event", func(p map[string]interface{}) { p["month"] = nil })))
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			got := fields(ValidateContentPayload(c.typ, clone(c.typ, c.edit)))

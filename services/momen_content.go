@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -20,16 +21,19 @@ import (
 )
 
 const (
-	momenContentCacheKey = "momen:content:v1"
+	momenContentCacheKey = "momen:content:v2"
 	momenContentCacheTTL = 5 * time.Minute
+	// momenMaxMapYear is the last year of age that can have its own map.
+	momenMaxMapYear = 8
 )
 
 var (
 	momenThemeColor   = regexp.MustCompile(`^#[0-9A-F]{6}$`)
 	momenThemeKey     = regexp.MustCompile(`^[a-z_]{2,30}$`)
 	momenPlaceholder  = regexp.MustCompile(`\{[^{}]*\}`)
+	momenMapImages    = []string{"scenery_url", "cloud_url", "butterfly_url", "balloons_url", "landmark_url"}
 	momenStickerSets  = []string{"angka", "bulan_bintang", "daun", "acara", "kue", "polos"}
-	momenContentTypes = []string{models.MomenContentIdea, models.MomenContentEvent, models.MomenContentReminder, models.MomenContentTheme}
+	momenContentTypes = []string{models.MomenContentIdea, models.MomenContentEvent, models.MomenContentReminder, models.MomenContentTheme, models.MomenContentMapTheme}
 	momenTriggers     = []string{models.MomenTriggerMonthly, models.MomenTriggerBirthday, models.MomenTriggerLetterOpen, models.MomenTriggerInactive}
 )
 
@@ -50,6 +54,7 @@ type MomenPublicContent struct {
 	Events    []map[string]interface{} `json:"events"`
 	Reminders []map[string]interface{} `json:"reminders"`
 	Themes    []map[string]interface{} `json:"themes"`
+	MapThemes []map[string]interface{} `json:"map_themes"`
 	ETag      string                   `json:"etag"`
 }
 
@@ -89,7 +94,8 @@ func (s *MomenContentService) PublicContent() (*MomenPublicContent, error) {
 		}
 	}
 	out := &MomenPublicContent{Ideas: []map[string]interface{}{}, Events: []map[string]interface{}{},
-		Reminders: []map[string]interface{}{}, Themes: []map[string]interface{}{}}
+		Reminders: []map[string]interface{}{}, Themes: []map[string]interface{}{},
+		MapThemes: []map[string]interface{}{}}
 	h := sha256.New()
 	for _, r := range rows {
 		_, _ = fmt.Fprintf(h, "%d:%d;", r.ID, r.UpdatedAt.UnixNano())
@@ -115,6 +121,8 @@ func (s *MomenContentService) PublicContent() (*MomenPublicContent, error) {
 			out.Reminders = append(out.Reminders, item)
 		case models.MomenContentTheme:
 			out.Themes = append(out.Themes, item)
+		case models.MomenContentMapTheme:
+			out.MapThemes = append(out.MapThemes, item)
 		}
 	}
 	out.ETag = hex.EncodeToString(h.Sum(nil))
@@ -258,6 +266,9 @@ func ValidateContentPayload(typ string, p map[string]interface{}) []FieldError {
 				fail("illustration_asset_id", "must be an asset id or empty")
 			}
 		}
+		if v, present := p["month"]; present && v != nil {
+			months("month", 0, 96)
+		}
 	case models.MomenContentReminder:
 		trig, _ := p["trigger"].(string)
 		if !inList(trig, momenTriggers) {
@@ -301,8 +312,27 @@ func ValidateContentPayload(typ string, p map[string]interface{}) []FieldError {
 		if v, _ := p["tier"].(string); v != "free" && v != "premium" {
 			fail("tier", "must be free or premium")
 		}
+	case models.MomenContentMapTheme:
+		months("year", 1, momenMaxMapYear)
+		if n, _ := momenStr(p, "name"); runeLen(n) < 2 || runeLen(n) > 30 {
+			fail("name", "must be 2 to 30 characters")
+		}
+		if l, _ := momenStr(p, "landmark_label"); runeLen(l) < 2 || runeLen(l) > 40 {
+			fail("landmark_label", "must be 2 to 40 characters")
+		}
+		for _, c := range []string{"sky", "path", "path_edge", "path_done"} {
+			if v, _ := p[c].(string); !momenThemeColor.MatchString(v) {
+				fail(c, "must be a colour like #FFF8F1")
+			}
+		}
+		for _, k := range momenMapImages {
+			v, _ := p[k].(string)
+			if u, err := url.Parse(v); err != nil || u.Scheme != "https" || u.Host == "" || len(v) > 500 {
+				fail(k, "must be an https address")
+			}
+		}
 	default:
-		errs = append(errs, FieldError{Path: "type", Code: "must be idea, event, reminder or theme"})
+		errs = append(errs, FieldError{Path: "type", Code: "must be idea, event, reminder, theme or map_theme"})
 	}
 	return errs
 }

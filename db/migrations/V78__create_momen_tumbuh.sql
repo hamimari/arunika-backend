@@ -99,7 +99,7 @@ CREATE TABLE IF NOT EXISTS momen_child_settings (
 
 CREATE TABLE IF NOT EXISTS momen_content (
     id           BIGSERIAL PRIMARY KEY,
-    type         TEXT        NOT NULL CHECK (type IN ('idea', 'event', 'reminder', 'theme')),
+    type         TEXT        NOT NULL CHECK (type IN ('idea', 'event', 'reminder', 'theme', 'map_theme')),
     payload      JSONB       NOT NULL,
     status       TEXT        NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'live', 'inactive')),
     sort         INTEGER     NOT NULL DEFAULT 0,
@@ -152,12 +152,12 @@ SELECT v.type, v.payload, v.status, v.sort FROM (VALUES
     ('idea', '{"min_months": 6, "max_months": 9, "text": "Gigi pertama tumbuh", "milestone_label": null, "tag": "bebas"}'::jsonb, 'live', 60),
     ('idea', '{"min_months": 9, "max_months": 12, "text": "Langkah pertama", "milestone_label": "Berjalan dengan bantuan", "tag": "milestone"}'::jsonb, 'live', 70),
     ('idea', '{"min_months": 12, "max_months": 18, "text": "Kata pertama", "milestone_label": "Mengucap 1–3 kata", "tag": "milestone"}'::jsonb, 'live', 80),
-    ('event', '{"key": "aqiqah", "name": "Aqiqah", "when_label": "hari ke-7", "note": "Umumnya keluarga muslim", "illustration_asset_id": null}'::jsonb, 'live', 90),
-    ('event', '{"key": "selapanan", "name": "Selapanan", "when_label": "hari ke-35", "note": "Tradisi Jawa", "illustration_asset_id": null}'::jsonb, 'live', 100),
-    ('event', '{"key": "cukur_rambut", "name": "Cukur rambut", "when_label": "bulan pertama", "note": "Banyak keluarga", "illustration_asset_id": null}'::jsonb, 'live', 110),
-    ('event', '{"key": "telonan", "name": "Nyelangkatan / Telonan", "when_label": "3 bln", "note": "Bali / Jawa", "illustration_asset_id": null}'::jsonb, 'live', 120),
-    ('event', '{"key": "tedhak_siten", "name": "Tedhak siten", "when_label": "sekitar 7–8 bulan", "note": "Tradisi Jawa, turun tanah", "illustration_asset_id": null}'::jsonb, 'live', 130),
-    ('event', '{"key": "ultah_1", "name": "Ulang tahun ke-1", "when_label": "12 bulan", "note": "Semua keluarga", "illustration_asset_id": null}'::jsonb, 'live', 140),
+    ('event', '{"key": "aqiqah", "name": "Aqiqah", "when_label": "hari ke-7", "note": "Umumnya keluarga muslim", "illustration_asset_id": null, "month": 0}'::jsonb, 'live', 90),
+    ('event', '{"key": "selapanan", "name": "Selapanan", "when_label": "hari ke-35", "note": "Tradisi Jawa", "illustration_asset_id": null, "month": 1}'::jsonb, 'live', 100),
+    ('event', '{"key": "cukur_rambut", "name": "Cukur rambut", "when_label": "bulan pertama", "note": "Banyak keluarga", "illustration_asset_id": null, "month": 0}'::jsonb, 'live', 110),
+    ('event', '{"key": "telonan", "name": "Nyelangkatan / Telonan", "when_label": "3 bln", "note": "Bali / Jawa", "illustration_asset_id": null, "month": 3}'::jsonb, 'live', 120),
+    ('event', '{"key": "tedhak_siten", "name": "Tedhak siten", "when_label": "sekitar 7–8 bulan", "note": "Tradisi Jawa, turun tanah", "illustration_asset_id": null, "month": 7}'::jsonb, 'live', 130),
+    ('event', '{"key": "ultah_1", "name": "Ulang tahun ke-1", "when_label": "12 bulan", "note": "Semua keluarga", "illustration_asset_id": null, "month": 12}'::jsonb, 'live', 140),
     ('event', '{"key": "baptis", "name": "Baptis", "when_label": "—", "note": "Keluarga kristiani", "illustration_asset_id": null}'::jsonb, 'draft', 150),
     ('event', '{"key": "lain", "name": "Acara lain", "when_label": "tulis sendiri", "note": "Ditulis sendiri oleh orang tua", "illustration_asset_id": null}'::jsonb, 'live', 160),
     ('reminder', '{"trigger": "monthly", "text": "{nama} genap {n} bulan hari ini!", "min_months": 1, "max_months": 24, "cap_days": 28, "send_hour": 9}'::jsonb, 'live', 170),
@@ -169,6 +169,8 @@ SELECT v.type, v.payload, v.status, v.sort FROM (VALUES
     ('theme', '{"key": "malam", "name": "Malam", "bg": "#2B2440", "ink": "#FFFFFF", "accent": "#E39A5B", "sticker_set": "bulan_bintang", "tier": "premium"}'::jsonb, 'live', 230),
     ('theme', '{"key": "kebun", "name": "Kebun", "bg": "#E6F2D8", "ink": "#24461A", "accent": "#3F7A1F", "sticker_set": "daun", "tier": "premium"}'::jsonb, 'live', 240),
     ('theme', '{"key": "tradisi", "name": "Tradisi", "bg": "#FFF3D1", "ink": "#231F1C", "accent": "#8A6400", "sticker_set": "acara", "tier": "free"}'::jsonb, 'live', 250),
-    ('theme', '{"key": "ulang_tahun", "name": "Ulang tahun", "bg": "#F3E7FA", "ink": "#231F1C", "accent": "#6A3F8A", "sticker_set": "kue", "tier": "free"}'::jsonb, 'live', 260)
+    ('theme', '{"key": "ulang_tahun", "name": "Ulang tahun", "bg": "#F3E7FA", "ink": "#231F1C", "accent": "#6A3F8A", "sticker_set": "kue", "tier": "free"}'::jsonb, 'live', 260),
+    ('map_theme', '{"year": 1, "name": "Kebun", "landmark_label": "Ulang tahun ke-1", "sky": "#CFEAF7", "path": "#F6E6C8", "path_edge": "#E9D3AE", "path_done": "#F3C99A", "scenery_url": "https://media.haloarunika.com/momen/map/year-1/scenery.svg", "cloud_url": "https://media.haloarunika.com/momen/map/year-1/cloud.svg", "butterfly_url": "https://media.haloarunika.com/momen/map/year-1/butterfly.svg", "balloons_url": "https://media.haloarunika.com/momen/map/year-1/balloons.svg", "landmark_url": "https://media.haloarunika.com/momen/map/year-1/landmark.svg"}'::jsonb, 'live', 300),
+    ('map_theme', '{"year": 2, "name": "Taman sore", "landmark_label": "Ulang tahun ke-2", "sky": "#FDE3C8", "path": "#FBEBC9", "path_edge": "#E8C995", "path_done": "#F0B98A", "scenery_url": "https://media.haloarunika.com/momen/map/year-2/scenery.svg", "cloud_url": "https://media.haloarunika.com/momen/map/year-2/cloud.svg", "butterfly_url": "https://media.haloarunika.com/momen/map/year-2/butterfly.svg", "balloons_url": "https://media.haloarunika.com/momen/map/year-2/balloons.svg", "landmark_url": "https://media.haloarunika.com/momen/map/year-2/landmark.svg"}'::jsonb, 'live', 310)
 ) AS v(type, payload, status, sort)
 WHERE NOT EXISTS (SELECT 1 FROM momen_content);

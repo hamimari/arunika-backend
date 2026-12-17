@@ -840,7 +840,7 @@ components:
         writer_label: { type: string, description: "Letters only." }
     MomenContent:
       type: object
-      description: One live content item. Idea, event, reminder and theme items add their payload keys.
+      description: One live content item. Idea, event, reminder, theme and map_theme items add their payload keys. Events may carry `month` (0 to 96) for the map flag. A map_theme has `year` (1 to 8), `name`, `landmark_label`, colours `sky`, `path`, `path_edge`, `path_done` and https image addresses `scenery_url`, `cloud_url`, `butterfly_url`, `balloons_url`, `landmark_url`.
       properties:
         id: { type: integer, format: int64 }
     MomenContentResponse:
@@ -850,6 +850,7 @@ components:
         events: { type: array, items: { $ref: "#/components/schemas/MomenContent" } }
         reminders: { type: array, items: { $ref: "#/components/schemas/MomenContent" } }
         themes: { type: array, items: { $ref: "#/components/schemas/MomenContent" } }
+        map_themes: { type: array, items: { $ref: "#/components/schemas/MomenContent" } }
         etag: { type: string }
     Error:
       type: object
@@ -6323,7 +6324,7 @@ paths:
       operationId: getadmin_momen_content
       security: [{ adminAuth: [] }]
       parameters:
-        - { name: type, in: query, schema: { type: string, enum: [idea, event, reminder, theme] } }
+        - { name: type, in: query, schema: { type: string, enum: [idea, event, reminder, theme, map_theme] } }
         - { name: status, in: query, schema: { type: string, enum: [draft, live, inactive] } }
         - { name: q, in: query, schema: { type: string } }
       responses:

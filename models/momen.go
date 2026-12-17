@@ -34,6 +34,7 @@ const (
 	MomenContentEvent    = "event"
 	MomenContentReminder = "reminder"
 	MomenContentTheme    = "theme"
+	MomenContentMapTheme = "map_theme"
 
 	MomenStatusDraft    = "draft"
 	MomenStatusLive     = "live"

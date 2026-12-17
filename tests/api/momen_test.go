@@ -444,6 +444,20 @@ func TestMomen_SettingsDriveLinkHeartbeatContentAndEvents(t *testing.T) {
 	assert.Len(t, c.Data()["events"], 7, "the draft Baptis is not served")
 	assert.Len(t, c.Data()["reminders"], 4)
 	assert.Len(t, c.Data()["themes"], 6)
+	maps, ok := c.Data()["map_themes"].([]interface{})
+	require.True(t, ok, "map_themes")
+	require.Len(t, maps, 2)
+	first := maps[0].(map[string]interface{})
+	assert.EqualValues(t, 1, first["year"])
+	assert.Equal(t, "https://media.haloarunika.com/momen/map/year-1/scenery.svg", first["scenery_url"])
+	months := map[string]interface{}{}
+	for _, e := range c.Data()["events"].([]interface{}) {
+		m := e.(map[string]interface{})
+		months[m["key"].(string)] = m["month"]
+	}
+	assert.EqualValues(t, 7, months["tedhak_siten"])
+	assert.EqualValues(t, 0, months["aqiqah"])
+	assert.Nil(t, months["lain"])
 	etag := c.Data()["etag"].(string)
 	req := env.doWithHeaders(http.MethodGet, "/momen/content", acct.Token, nil, map[string]string{"If-None-Match": `"` + etag + `"`})
 	assert.Equal(t, http.StatusNotModified, req.Code)
@@ -641,6 +655,16 @@ func TestMomen_AdminContentUsageAndSupport(t *testing.T) {
 	require.NoError(t, env.DB.Model(&models.AdminUser{}).Where("id = ?", adminID).Update("role", models.AdminRolePublisher).Error)
 	assert.Equal(t, http.StatusOK, env.POST("/admin/momen/content/"+itoa(int64(itemID))+"/deactivate", admin, nil).Code)
 	assert.Equal(t, http.StatusNotFound, env.POST("/admin/momen/content/99999/publish", admin, nil).Code)
+
+	// Only one live landscape per year of age.
+	clash := map[string]interface{}{"type": "map_theme", "payload": map[string]interface{}{"year": 1, "name": "Pantai", "landmark_label": "Ulang tahun ke-1",
+		"sky": "#CFEAF7", "path": "#F6E6C8", "path_edge": "#E9D3AE", "path_done": "#F3C99A",
+		"scenery_url": "https://media.example.com/s.svg", "cloud_url": "https://media.example.com/c.svg", "butterfly_url": "https://media.example.com/b.svg",
+		"balloons_url": "https://media.example.com/n.svg", "landmark_url": "https://media.example.com/l.svg"}}
+	draft := env.POST("/admin/momen/content", admin, clash)
+	require.Equal(t, http.StatusCreated, draft.Code, string(draft.Body))
+	clashID := int64(draft.Data()["id"].(float64))
+	assert.Equal(t, http.StatusUnprocessableEntity, env.POST("/admin/momen/content/"+itoa(clashID)+"/publish", admin, nil).Code)
 	var audits int64
 	require.NoError(t, env.DB.Model(&models.AdminAuditLog{}).Where("action LIKE 'momen_content.%'").Count(&audits).Error)
 	assert.GreaterOrEqual(t, audits, int64(4))
@@ -737,5 +761,5 @@ func TestMomen_AccountDeletionRemovesEverything(t *testing.T) {
 	}
 	var content int64
 	require.NoError(t, env.DB.Table("momen_content").Count(&content).Error)
-	assert.EqualValues(t, 26, content, "bundled content stays")
+	assert.EqualValues(t, 28, content, "bundled content stays")
 }

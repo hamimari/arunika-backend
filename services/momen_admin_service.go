@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"sort"
 	"strconv"
@@ -112,7 +113,7 @@ func (s *MomenAdminService) ListContent(typ, status, q string) (*MomenContentLis
 	if err != nil {
 		return nil, err
 	}
-	out := &MomenContentList{Items: items, Counts: map[string]int{"idea": 0, "event": 0, "reminder": 0, "theme": 0}}
+	out := &MomenContentList{Items: items, Counts: map[string]int{"idea": 0, "event": 0, "reminder": 0, "theme": 0, "map_theme": 0}}
 	var counts []struct {
 		Type string
 		N    int
@@ -153,6 +154,12 @@ func (s *MomenAdminService) uniqueness(tx *gorm.DB, typ string, p map[string]int
 		}
 		field = "trigger"
 		q = tx.Model(&models.MomenContent{}).Where("type = ? AND status = ? AND payload->>'trigger' = ?", typ, models.MomenStatusLive, p["trigger"])
+	case models.MomenContentMapTheme:
+		if !live {
+			return nil
+		}
+		field = "year"
+		q = tx.Model(&models.MomenContent{}).Where("type = ? AND status = ? AND payload->>'year' = ?", typ, models.MomenStatusLive, fmt.Sprint(p["year"]))
 	default:
 		return nil
 	}
@@ -203,7 +210,7 @@ func (s *MomenAdminService) payloadJSON(p map[string]interface{}) models.JSONB {
 // CreateContent adds a draft.
 func (s *MomenAdminService) CreateContent(adminID uuid.UUID, in ContentInput) (*MomenContentItem, error) {
 	if !inList(in.Type, momenContentTypes) {
-		return nil, contentFail([]FieldError{{Path: "type", Code: "must be idea, event, reminder or theme"}})
+		return nil, contentFail([]FieldError{{Path: "type", Code: "must be idea, event, reminder, theme or map_theme"}})
 	}
 	if in.Payload == nil {
 		in.Payload = map[string]interface{}{}
