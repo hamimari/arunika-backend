@@ -1,5 +1,5 @@
 # ─── Stage 1: Build ───────────────────────────────────────────────────────────
-FROM golang:1.26.12-alpine AS builder
+FROM golang:1.27.4-alpine AS builder
 
 # Install git and ca-certificates (needed for go modules and TLS)
 RUN apk add --no-cache git ca-certificates tzdata
